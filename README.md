@@ -10,7 +10,17 @@
 - **键位方案**　为不同 App 保存多套映射，可手动选择或跟随前台 App 切换。
 - **Siri Remote**　已接入第二代 Lightning（A2540）和第三代 USB-C（A2854）的本地语音路径。实机收音待验证。
 
-## FoxMic 1.0.0
+## 界面预览
+
+以下截图来自 FoxMic 1.0.0，使用示例数据。点击图片可查看原图。
+
+| 设备连接 | 按键映射 |
+| :---: | :---: |
+| [![小米蓝牙遥控器 2 Pro 的 3D 外观、语音测试和音频设置](Screenshots/foxmic-1.0.0/zh-Hans/connection.png)](Screenshots/foxmic-1.0.0/zh-Hans/connection.png) | [![在遥控器上选择按键，为不同手势设置动作](Screenshots/foxmic-1.0.0/zh-Hans/mapping.png)](Screenshots/foxmic-1.0.0/zh-Hans/mapping.png) |
+| **聚焦与翻页** | **常用语** |
+| [![为备忘录设置聚焦方式和翻页区域](Screenshots/foxmic-1.0.0/zh-Hans/applications.png)](Screenshots/foxmic-1.0.0/zh-Hans/applications.png) | [![搜索常用语并绑定方向键或确认键](Screenshots/foxmic-1.0.0/zh-Hans/phrases.png)](Screenshots/foxmic-1.0.0/zh-Hans/phrases.png) |
+
+## 设备连接与语音测试
 
 打开「设备连接」即可查看当前遥控器、音量、语音快捷键和键位方案。拖动遥控器旋转，双击复位。「3D 预览」可分别查看小米 RC001、RC003 和苹果 A2540、A2854 的示意模型。RC003 及两款苹果遥控器都可以点「查看接口」放大底部。预览不会发起配对或切换设备。
 
@@ -43,3 +53,5 @@ Siri Remote 收音依赖 macOS 蓝牙诊断接口，可能需要 Apple 的诊断
 ## 来源与许可
 
 代码沿用 [GPL-3.0-only](LICENSE.md)。上游版权归原作者及贡献者所有，详见[版权说明](COPYRIGHT.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。FoxMic 使用独立设计的狐狸图标。[上游图标许可](LOGO-LICENSE.md)保留供查阅。
+
+[开发者文档](DOCUMENTATION.md)

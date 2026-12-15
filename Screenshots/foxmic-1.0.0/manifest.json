@@ -1,0 +1,85 @@
+{
+  "batch": "foxmic-1.0.0",
+  "date": "2026-12-15",
+  "purpose": "FoxMic 中英文 README 项目截图，每个展示页面各一张。",
+  "source_commit": "a2d23117843b43c4ef7c262f4e3bdd8bffb275aa",
+  "storage": "repository-relative",
+  "notes": [
+    "用户明确批准将此次截图随中英文 README 入库。",
+    "使用应用内置截图入口与示例设备、应用和常用语数据，展示浅色和深色外观。"
+  ],
+  "images": [
+    {
+      "file": "en/applications.png",
+      "format": "png",
+      "width": 2040,
+      "height": 1544,
+      "bytes": 341730,
+      "sha256": "9e347acff3455c935f8ed3065574f11f7e586a7285bc7641e20dbf048c2b2ae1",
+      "url": "https://raw.githubusercontent.com/iFoxox/FoxMic/main/Screenshots/foxmic-1.0.0/en/applications.png"
+    },
+    {
+      "file": "en/connection.png",
+      "format": "png",
+      "width": 2040,
+      "height": 1544,
+      "bytes": 626780,
+      "sha256": "6c0cf5d793d966d44f264c540ffd87152130916202b603b34e48aa7af8ff229d",
+      "url": "https://raw.githubusercontent.com/iFoxox/FoxMic/main/Screenshots/foxmic-1.0.0/en/connection.png"
+    },
+    {
+      "file": "en/mapping.png",
+      "format": "png",
+      "width": 2040,
+      "height": 1544,
+      "bytes": 694242,
+      "sha256": "30843123e6108a394989b58e3307396ab6d1629e15cfd8d859a4cd0211677c43",
+      "url": "https://raw.githubusercontent.com/iFoxox/FoxMic/main/Screenshots/foxmic-1.0.0/en/mapping.png"
+    },
+    {
+      "file": "en/phrases.png",
+      "format": "png",
+      "width": 2040,
+      "height": 1544,
+      "bytes": 278523,
+      "sha256": "e15095d072ff527028d94922a5e8c2cb03a3599df39af8de5104c78dd8717f0d",
+      "url": "https://raw.githubusercontent.com/iFoxox/FoxMic/main/Screenshots/foxmic-1.0.0/en/phrases.png"
+    },
+    {
+      "file": "zh-Hans/applications.png",
+      "format": "png",
+      "width": 2040,
+      "height": 1544,
+      "bytes": 357739,
+      "sha256": "2793ed37060f6e12fb5ca0d71fa80a63e9368e316c5cbc66b2a114923a472c73",
+      "url": "https://raw.githubusercontent.com/iFoxox/FoxMic/main/Screenshots/foxmic-1.0.0/zh-Hans/applications.png"
+    },
+    {
+      "file": "zh-Hans/connection.png",
+      "format": "png",
+      "width": 2040,
+      "height": 1544,
+      "bytes": 636534,
+      "sha256": "7e79e83348064003382a4c03790ca8109940047e6d34cbdc59fe814a2adf6241",
+      "url": "https://raw.githubusercontent.com/iFoxox/FoxMic/main/Screenshots/foxmic-1.0.0/zh-Hans/connection.png"
+    },
+    {
+      "file": "zh-Hans/mapping.png",
+      "format": "png",
+      "width": 2040,
+      "height": 1544,
+      "bytes": 676116,
+      "sha256": "deaea0a20dbb913981386dc8fca9898786d5bf626dc1afeb8982aaa4b1c640d1",
+      "url": "https://raw.githubusercontent.com/iFoxox/FoxMic/main/Screenshots/foxmic-1.0.0/zh-Hans/mapping.png"
+    },
+    {
+      "file": "zh-Hans/phrases.png",
+      "format": "png",
+      "width": 2040,
+      "height": 1544,
+      "bytes": 288837,
+      "sha256": "14977bbdeff36e4cc018a1849b866dee3c7388e6af3dcbaf3bc02c13830fb12a",
+      "url": "https://raw.githubusercontent.com/iFoxox/FoxMic/main/Screenshots/foxmic-1.0.0/zh-Hans/phrases.png"
+    }
+  ]
+}
