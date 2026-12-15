@@ -54,7 +54,7 @@ final class AppleRemoteAudioClient {
     private var inputBuffer = Data()
     private var token = UUID().uuidString
     private let packetQueue = DispatchQueue(
-        label: "com.hd838a.RemoteMic.appleRemote.packetStream",
+        label: "com.ifoxox.FoxMic.appleRemote.packetStream",
         qos: .userInitiated
     )
     private var hciConfigurationClient: AppleRemoteHCIConfigurationClient?
@@ -89,7 +89,7 @@ final class AppleRemoteAudioClient {
     init(
         helperURL: @escaping () -> URL? = {
             guard Bundle.main.bundleURL.pathExtension == "app" else { return nil }
-            return Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SayAllAppleRemoteAudioCapture")
+            return Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/FoxMicAppleRemoteAudioCapture")
         },
         logger: @escaping (String) -> Void = AppLogger.shared.write
     ) {
@@ -142,7 +142,13 @@ final class AppleRemoteAudioClient {
             self?.consumeHelperOutput(data)
         }
         logger("APPLE REMOTE AUDIO component=starting helper=present")
+        #if LOCAL_SIRI_REMOTE
+        // Use the system's user-authorized stream. The official privileged service
+        // belongs to a separate signing identity and is never contacted here.
+        startPacketLogger()
+        #else
         preparePacketStream()
+        #endif
     }
 
     @discardableResult
@@ -373,7 +379,11 @@ final class AppleRemoteAudioClient {
                                     self.isCapturing = true
                                 }
                             }
-                            self.reportStatus(status)
+                            // The microphone helper's hello does not imply that the
+                            // independently authorized packet stream is ready.
+                            if status != "ready" || self.packetStreamReady {
+                                self.reportStatus(status)
+                            }
                             self.logger("APPLE REMOTE AUDIO status=\(status)")
                         }
                     default:
@@ -419,12 +429,17 @@ final class AppleRemoteAudioClient {
             // marker; the first valid packet is the daemon's readiness proof.
             allowsPacketAsAuthorization: true,
             sealAuthorizationRight: { [weak self] completion in
+                #if LOCAL_SIRI_REMOTE
+                // No helper lease was acquired by the local client.
+                completion(true)
+                #else
                 guard let self else {
                     completion(false)
                     return
                 }
                 self.hciConfigurationClient?.sealAuthorizationRight(completion: completion)
                     ?? completion(false)
+                #endif
             },
             onPacket: { [weak self] packet in
                 self?.handlePacketInline(packet)

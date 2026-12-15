@@ -572,26 +572,10 @@ struct OnboardingView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    onboardingActionButton(id: "community-help", action: {
-                        CommunityHelpLog.write("requested", source: .onboarding)
-                        isCommunityHelpPresented = true
-                    }) {
-                        HStack(alignment: .center, spacing: 6) {
-                            Image(systemName: "qrcode")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Color.accentColor)
-                            Text(verbatim: localization.text("community.help.entry"))
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.leading)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .contentShape(Rectangle())
+                    Link(destination: AppLinks.githubRepository) {
+                        Label(localization.text("community.help.entry"), systemImage: "book")
+                            .font(.system(size: 12))
                     }
-                    .buttonStyle(.plain)
-                    .focusable(false)
-                    .accessibilityIdentifier("onboarding.community_help")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1)
@@ -885,7 +869,9 @@ struct OnboardingView: View {
     }
 
     private var visibleControlSources: [OnboardingControlSource] {
-        OnboardingControlSourceVisibilityPolicy.visibleSources(availableControlSources)
+        OnboardingControlSourceVisibilityPolicy.visibleSources(availableControlSources).filter {
+            $0 != .appleCompanion && $0 != .webRemote
+        }
     }
 
     private var availablePhysicalControlCards: [OnboardingPhysicalRemoteCard] {
@@ -2663,7 +2649,7 @@ struct OnboardingView: View {
                 .foregroundStyle(Color.green)
             onboardingTitle("onboarding.complete.title")
             Text(verbatim: localization.text(
-                settings.siriRemoteEnabled && !membershipFeature.canUseSiriRemoteVoice
+                settings.siriRemoteEnabled && membershipFeature.siriVoiceNeedsMembership
                     ? "onboarding.complete.siri_membership" : "onboarding.complete.detail"
             ))
                 .font(.system(size: 15))

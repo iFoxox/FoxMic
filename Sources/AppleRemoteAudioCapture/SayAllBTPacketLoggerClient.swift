@@ -196,8 +196,12 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
 
         authorizationQueue.async { [weak self] in
             let result = Self.performAuthorizationRequest()
-            self?.stateQueue.async { [weak self] in
-                self?.handleAuthorizationResult(result, generation: requestGeneration)
+            guard let self else {
+                if case .granted(let grant) = result { Self.release(grant) }
+                return
+            }
+            self.stateQueue.async {
+                self.handleAuthorizationResult(result, generation: requestGeneration)
             }
         }
 
@@ -210,7 +214,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     private func handleAuthorizationResult(_ result: AuthorizationResult, generation resultGeneration: UInt64) {
         guard generation == resultGeneration, state == .authorizing else {
             if case .granted(let grant) = result {
-                AuthorizationFree(grant.reference, [.destroyRights])
+                Self.release(grant)
             }
             return
         }
@@ -348,6 +352,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         if AppleRemotePacketLoggerRecord.isProfileRequired(packet) {
             state = .stopped
             invalidateConnection()
+            releaseAuthorization()
             emit(.profileRequired)
             return
         }
@@ -383,6 +388,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         state = .stopped
         didEmitAuthorized = false
         invalidateConnection()
+        releaseAuthorization()
         emit(.failed(failure))
     }
 
@@ -415,14 +421,21 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
 
     private func releaseAuthorization() {
         guard let authorization else { return }
-        if createdAuthorizationRule {
-            Self.authorizationRight.withCString { rightName in
-                _ = AuthorizationRightRemove(authorization, rightName)
-            }
-        }
-        AuthorizationFree(authorization, [.destroyRights])
+        Self.release(.init(reference: authorization, createdRule: createdAuthorizationRule))
         self.authorization = nil
         createdAuthorizationRule = false
+    }
+
+    private static func release(_ grant: AuthorizationGrant) {
+        defer { AuthorizationFree(grant.reference, [.destroyRights]) }
+        guard grant.createdRule, let owner = Bundle.main.bundleIdentifier else { return }
+        authorizationRight.withCString { name in
+            var current: CFDictionary?
+            guard AuthorizationRightGet(name, &current) == errAuthorizationSuccess,
+                  let current, (current as NSDictionary)["identifier"] as? String == owner,
+                  authorizationRuleIsStrongEnough(current) else { return }
+            _ = AuthorizationRightRemove(grant.reference, name)
+        }
     }
 
     private func emit(_ event: Event) {
@@ -463,8 +476,17 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             AuthorizationRightGet($0, &definition)
         }
         if lookupStatus == errAuthorizationDenied {
+            guard let owner = Bundle.main.bundleIdentifier else {
+                AuthorizationFree(authorization, [.destroyRights])
+                return .failed(.authorizationRuleOwnedByAnotherClient)
+            }
             let rule: CFDictionary = [
-                "class" as CFString: "allow" as CFString,
+                "class" as CFString: "user" as CFString,
+                "group" as CFString: "admin" as CFString,
+                "authenticate-user" as CFString: kCFBooleanTrue as CFBoolean,
+                "shared" as CFString: kCFBooleanFalse as CFBoolean,
+                "timeout" as CFString: 0 as CFNumber,
+                "identifier" as CFString: owner as CFString,
             ] as CFDictionary
             let description = (Locale.preferredLanguages.first ?? "en").hasPrefix("zh")
                 ? "允许无线麦 SayAll 接收 Apple Remote 蓝牙音频。"
@@ -517,10 +539,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             }
         }
         guard status == errAuthorizationSuccess else {
-            if createdRule {
-                authorizationRight.withCString { _ = AuthorizationRightRemove(authorization, $0) }
-            }
-            AuthorizationFree(authorization, [.destroyRights])
+            release(.init(reference: authorization, createdRule: createdRule))
             return .failed(.authorizationDenied(status))
         }
         return .granted(.init(reference: authorization, createdRule: createdRule))

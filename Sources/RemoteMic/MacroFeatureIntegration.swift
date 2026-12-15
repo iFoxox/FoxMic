@@ -63,6 +63,10 @@ final class MacroFeatureIntegration: ObservableObject {
 #endif
 #if canImport(SayAllButtonProfiles)
     private let buttonProfilesFeature: SayAllButtonProfilesFeature
+#else
+    private var localProfiles = LocalMappingProfiles(defaults: .standard)
+    private weak var localSettings: AppSettings?
+    private var localTitle = ""
 #endif
 
     init(localeIdentifier: String = Locale.current.identifier) {
@@ -119,6 +123,9 @@ final class MacroFeatureIntegration: ObservableObject {
                 self?.setEditorActive(active)
             }
             .store(in: &subscriptions)
+#else
+        isButtonProfilesVisible = true
+        updateLocaleIdentifier(localeIdentifier)
 #endif
     }
 
@@ -184,7 +191,7 @@ final class MacroFeatureIntegration: ObservableObject {
     }
 
     var supportsMappingProfileAutosave: Bool {
-        #if canImport(SayAllButtonProfiles) && SAYALL_BUTTON_PROFILE_AUTOSAVE
+        #if !canImport(SayAllButtonProfiles) || SAYALL_BUTTON_PROFILE_AUTOSAVE
         true
         #else
         false
@@ -211,6 +218,8 @@ final class MacroFeatureIntegration: ObservableObject {
                 isDefault: $0.usesGeneratedDefaultName ||
                     (permitsAccess && !buttonProfilesFeature.isButtonProfileEditable(profile: $0.id)))
         }
+        #elseif !canImport(SayAllButtonProfiles)
+        localProfiles.scope(device).profiles.map { ButtonMappingProfile(id: $0.id, name: $0.name) }
         #else
         []
         #endif
@@ -221,6 +230,8 @@ final class MacroFeatureIntegration: ObservableObject {
         let result = buttonProfilesFeature.reloadMappingProfiles().success
         objectWillChange.send()
         return result
+        #elseif !canImport(SayAllButtonProfiles)
+        return localProfiles.reload()
         #else
         false
         #endif
@@ -286,6 +297,9 @@ final class MacroFeatureIntegration: ObservableObject {
         return .explicit(.init(configured: configured,
             compact: resolution?.compact ?? "", detailed: resolution?.detailed ?? "",
             isEditable: false))
+        #elseif !canImport(SayAllButtonProfiles)
+        guard let action = localProfiles.binding(profile, button, trigger) else { return .inherited }
+        return .explicit(.init(configured: action, compact: "", detailed: "", isEditable: true))
         #else
         return .unavailable
         #endif
@@ -341,6 +355,9 @@ final class MacroFeatureIntegration: ObservableObject {
             return .inherited
         }
         return RemoteButtonHoldMode(rawValue: raw).map { .explicit($0) } ?? .unavailable
+        #elseif !canImport(SayAllButtonProfiles)
+        guard let raw = localProfiles.profile(profile)?.holds[button.rawValue] else { return .inherited }
+        return RemoteButtonHoldMode(rawValue: raw).map { .explicit($0) } ?? .unavailable
         #else
         return .unavailable
         #endif
@@ -367,6 +384,8 @@ final class MacroFeatureIntegration: ObservableObject {
             }
         case .unavailable: return false
         }
+        #elseif !canImport(SayAllButtonProfiles)
+        return localProfiles.binding(profile, button, trigger) == configured
         #else
         return false
         #endif
@@ -378,6 +397,8 @@ final class MacroFeatureIntegration: ObservableObject {
         let result = buttonProfilesFeature.writeHoldMode(mode.rawValue, profile: profile, button: button.rawValue)
         objectWillChange.send()
         return result.success
+        #elseif !canImport(SayAllButtonProfiles)
+        return localProfiles.edit(profile) { $0.holds[button.rawValue] = mode.rawValue }
         #else
         false
         #endif
@@ -406,6 +427,8 @@ final class MacroFeatureIntegration: ObservableObject {
         #elseif canImport(SayAllButtonProfiles) && SAYALL_UNIFIED_BUTTON_CONFIGURATION
         return createLegacyMappingProfile(named: name, copying: source,
             bindings: bindings, holdModes: holdModes, displayNames: displayNames)
+        #elseif !canImport(SayAllButtonProfiles)
+        return localProfiles.create(name: name, source: source, bindings: bindings, holds: holdModes)
         #else
         return nil
         #endif
@@ -516,6 +539,8 @@ final class MacroFeatureIntegration: ObservableObject {
         let result = buttonProfilesFeature.writeBinding(binding, profile: profile, button: button.rawValue, trigger: trigger.rawValue)
         objectWillChange.send()
         return result.success
+        #elseif !canImport(SayAllButtonProfiles)
+        return localProfiles.write(configured, profile: profile, button: button, trigger: trigger)
         #else
         return false
         #endif
@@ -524,12 +549,16 @@ final class MacroFeatureIntegration: ObservableObject {
     func prepareMappingDevice(_ device: UUID?) {
         #if canImport(SayAllButtonProfiles) && SAYALL_UNIFIED_BUTTON_CONFIGURATION
         buttonProfilesFeature.prepareMappingDevice(device)
+        #elseif !canImport(SayAllButtonProfiles)
+        localProfiles.editingDevice = device
         #endif
     }
 
     func activeMappingProfileID(device: UUID?) -> UUID? {
         #if canImport(SayAllButtonProfiles) && SAYALL_UNIFIED_BUTTON_CONFIGURATION
         buttonProfilesFeature.activeProfileID(for: device)
+        #elseif !canImport(SayAllButtonProfiles)
+        localProfiles.active(device)
         #else
         nil
         #endif
@@ -540,6 +569,12 @@ final class MacroFeatureIntegration: ObservableObject {
     func supportsProfileButton(_ button: String) -> Bool {
         #if canImport(SayAllButtonProfiles) && SAYALL_UNIFIED_BUTTON_CONFIGURATION
         buttonProfilesFeature.supportsProfileButton(button)
+        #elseif !canImport(SayAllButtonProfiles)
+        guard let key = RemoteButton(rawValue: button), key != .power else { return false }
+        if localSettings?.selectedRemoteProfile?.model.isAppleSiriRemote == true {
+            return SiriRemoteControl.allCases.contains { $0.remoteButton == key }
+        }
+        return RemoteButton.xiaomiCases.contains(key)
         #else
         false
         #endif
@@ -549,6 +584,8 @@ final class MacroFeatureIntegration: ObservableObject {
     func isMappingProfileEditable(_ profile: UUID?) -> Bool {
         #if canImport(SayAllButtonProfiles) && SAYALL_UNIFIED_BUTTON_CONFIGURATION
         buttonProfilesFeature.isButtonProfileEditable(profile: profile)
+        #elseif !canImport(SayAllButtonProfiles)
+        profile.flatMap(localProfiles.profile) != nil && !localProfiles.readOnly
         #else
         false
         #endif
@@ -558,6 +595,8 @@ final class MacroFeatureIntegration: ObservableObject {
     var canUseMappingProfiles: Bool {
         #if canImport(SayAllButtonProfiles) && SAYALL_UNIFIED_BUTTON_CONFIGURATION
         buttonProfilesFeature.buttonProfilesAccessDecision.permitsAccess
+        #elseif !canImport(SayAllButtonProfiles)
+        !localProfiles.readOnly
         #else
         // 没有私有组件就没有方案，也就没有可拦的写入。
         true
@@ -568,6 +607,8 @@ final class MacroFeatureIntegration: ObservableObject {
     func createMappingProfile(named name: String) -> UUID? {
         #if canImport(SayAllButtonProfiles) && SAYALL_UNIFIED_BUTTON_CONFIGURATION
         buttonProfilesFeature.createProfile(named: name)
+        #elseif !canImport(SayAllButtonProfiles)
+        localProfiles.create(name: name)
         #else
         nil
         #endif
@@ -577,11 +618,13 @@ final class MacroFeatureIntegration: ObservableObject {
     func deleteMappingProfile(_ profile: UUID) {
         #if canImport(SayAllButtonProfiles) && SAYALL_UNIFIED_BUTTON_CONFIGURATION
         _ = buttonProfilesFeature.deleteProfile(profile)
+        #elseif !canImport(SayAllButtonProfiles)
+        localProfiles.remove(profile)
         #endif
     }
 
     var supportsProfileHoldModes: Bool {
-        #if canImport(SayAllButtonProfiles) && SAYALL_BUTTON_HOLD_MODES
+        #if !canImport(SayAllButtonProfiles) || SAYALL_BUTTON_HOLD_MODES
         true
         #else
         false
@@ -597,6 +640,8 @@ final class MacroFeatureIntegration: ObservableObject {
         #else
         [.once, .repeatSingle, .repeatLong]
         #endif
+        #elseif !canImport(SayAllButtonProfiles)
+        [.once, .repeatSingle, .repeatLong, .singleHold, .longHold]
         #else
         []
         #endif
@@ -617,6 +662,9 @@ final class MacroFeatureIntegration: ObservableObject {
     func profileHoldMode(profile: UUID? = nil, button: RemoteButton) -> String? {
         #if canImport(SayAllButtonProfiles) && SAYALL_BUTTON_HOLD_MODES
         buttonProfilesFeature.holdMode(profile: profile, button: button.rawValue)
+        #elseif !canImport(SayAllButtonProfiles)
+        (profile ?? localProfiles.active(localProfiles.editingDevice))
+            .flatMap(localProfiles.profile)?.holds[button.rawValue]
         #else
         nil
         #endif
@@ -626,6 +674,8 @@ final class MacroFeatureIntegration: ObservableObject {
         #if canImport(SayAllButtonProfiles) && SAYALL_BUTTON_HOLD_MODES
         buttonProfilesFeature.setHoldMode(mode.rawValue, profile: profile, button: button.rawValue)
         objectWillChange.send()
+        #elseif !canImport(SayAllButtonProfiles)
+        _ = writeProfileHoldMode(mode, profile: profile, button: button)
         #endif
     }
 
@@ -704,6 +754,11 @@ final class MacroFeatureIntegration: ObservableObject {
             #endif
             return ConfiguredButtonAction(action: .focusInput, shortcut: nil)
         }
+        #elseif !canImport(SayAllButtonProfiles)
+        guard let value = localProfiles.binding(profile ?? localProfiles.active(device), button, trigger),
+              value.action != .combinationAction,
+              value.action == .disabled || value.normalizedForExecution.action != .disabled else { return nil }
+        return value
         #else
         return nil
         #endif
@@ -791,6 +846,8 @@ final class MacroFeatureIntegration: ObservableObject {
             }
         } else { binding = nil }
         buttonProfilesFeature.setBinding(binding, profile: profile, button: button.rawValue, trigger: trigger.rawValue)
+        #elseif !canImport(SayAllButtonProfiles)
+        _ = localProfiles.write(configured, profile: profile, button: button, trigger: trigger)
         #endif
     }
 
@@ -950,12 +1007,28 @@ final class MacroFeatureIntegration: ObservableObject {
     }
 
     func attachBindings(to settings: AppSettings, onProfileChange: @escaping (UUID?) -> Void) {
+        #if !canImport(SayAllButtonProfiles)
+        localProfiles = LocalMappingProfiles(defaults: settings.configurationDefaults)
+        localSettings = settings
+        localProfiles.editingDevice = settings.selectedRemoteProfileID
+        localProfiles.onChange = { [weak self, weak settings] device in
+            onProfileChange(device)
+            self?.objectWillChange.send()
+            settings?.objectWillChange.send()
+        }
+        localProfiles.observeApplications()
+        #endif
         settings.privateRemoteProfileReferences = { [weak self] in
             self?.deviceScopedConfigurationReferences()
         }
-        settings.interactionModeOverride = { [weak self, weak settings] _, button in
+        settings.interactionModeOverride = { [weak self, weak settings] device, button in
             guard settings?.customMappingEnabled == true else { return nil }
+            #if canImport(SayAllButtonProfiles)
             return self?.profileHoldMode(button: button)
+            #else
+            guard let store = self?.localProfiles, let id = store.active(device) else { return nil }
+            return store.profile(id)?.holds[button.rawValue]
+            #endif
         }
         settings.configuredActionOverride = { [weak self, weak settings] device, button, trigger in
             guard let settings, settings.customMappingEnabled else { return nil }
@@ -1321,7 +1394,7 @@ final class MacroFeatureIntegration: ObservableObject {
         #if canImport(SayAllButtonProfiles)
         buttonProfilesFeature.buttonProfilesSectionTitle
         #else
-        ""
+        localTitle
         #endif
     }
 
@@ -1340,6 +1413,9 @@ final class MacroFeatureIntegration: ObservableObject {
         #endif
         #if canImport(SayAllButtonProfiles)
         buttonProfilesFeature.updateLocaleIdentifier(identifier)
+        objectWillChange.send()
+        #else
+        localTitle = identifier.lowercased().hasPrefix("zh") ? "键位方案" : "Key profiles"
         objectWillChange.send()
         #endif
     }
@@ -1407,7 +1483,7 @@ final class MacroFeatureIntegration: ObservableObject {
         #if canImport(SayAllButtonProfiles)
         return buttonProfilesFeature.changes
         #else
-        return Empty().eraseToAnyPublisher()
+        return localProfiles.changes.eraseToAnyPublisher()
         #endif
     }
 
@@ -1636,7 +1712,9 @@ final class MacroFeatureIntegration: ObservableObject {
         #endif
         #endif
         #else
-        return AnyView(EmptyView())
+        let remoteName = remoteModel.map { NSLocalizedString($0.localizationKey, comment: "") }
+        return AnyView(LocalProfilesView(store: localProfiles, device: selectedRemoteProfileID,
+                                         remoteName: remoteName, choose: onChooseApplication, edit: onEditKeys))
         #endif
     }
 
@@ -1800,6 +1878,8 @@ final class MacroFeatureIntegration: ObservableObject {
         #if canImport(SayAllButtonProfiles) && SAYALL_UNIFIED_BUTTON_CONFIGURATION
         return buttonProfilesFeature.binding(device: nil, profile: nil,
             button: button.rawValue, trigger: trigger.rawValue) != nil
+        #elseif !canImport(SayAllButtonProfiles)
+        return profileBinding(device: localProfiles.editingDevice, button: button, trigger: trigger) != nil
         #else
         return false
         #endif

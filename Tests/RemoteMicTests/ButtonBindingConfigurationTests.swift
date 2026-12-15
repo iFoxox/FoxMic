@@ -285,14 +285,28 @@ struct ButtonBindingConfigurationTests {
         #expect(snapshot.holdModes[holdUnset.rawValue] == nil)
     }
 
-    @Test func publicBuildHidesProfileActionsAndQueriesStayUnavailable() {
+    @Test @MainActor func publicBuildEditsAndCopiesLocalProfiles() throws {
         #if !canImport(SayAllButtonProfiles)
         let integration = MacroFeatureIntegration()
-        #expect(!integration.isButtonProfilesVisible)
-        #expect(!integration.supportsMappingProfileAutosave)
+        let settings = settings()
+        integration.attachBindings(to: settings) { _ in }
+        integration.prepareMappingDevice(nil)
+        #expect(integration.isButtonProfilesVisible)
+        #expect(integration.supportsMappingProfileAutosave)
         #expect(integration.mappingProfiles(device: nil).isEmpty)
-        #expect(integration.createMappingProfile(named: "Unavailable", copying: nil, bindings: [], holdModes: [:]) == nil)
-        if case .unavailable = integration.displayProfileBinding(device: nil, profile: UUID(), button: .back, trigger: .singleClick) {} else { Issue.record("Missing component must be unavailable") }
+        let id = try #require(integration.createMappingProfile(named: "Work"))
+        let action = ConfiguredButtonAction(action: .commandCopy, shortcut: nil)
+        #expect(integration.writeProfileBinding(action, profile: id, button: .back,
+                                                 trigger: .singleClick, displayName: nil))
+        #expect(integration.writeProfileHoldMode(.once, profile: id, button: .back))
+        let copy = try #require(integration.createMappingProfile(named: "Copy", copying: id,
+                                                                 bindings: [], holdModes: [:]))
+        integration.deleteMappingProfile(id)
+        #expect(integration.profileBindingMatches(action, profile: copy, button: .back, trigger: .singleClick))
+        #expect(integration.profileHoldModeMatches(.once, profile: copy, button: .back))
+        #expect(integration.writeProfileBinding(nil, profile: copy, button: .back,
+                                                 trigger: .singleClick, displayName: nil))
+        #expect(integration.profileBindingMatches(nil, profile: copy, button: .back, trigger: .singleClick))
         #endif
     }
 

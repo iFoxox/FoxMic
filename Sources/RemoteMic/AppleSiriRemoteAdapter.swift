@@ -143,11 +143,14 @@ enum AppleSiriRemoteControl: String, CaseIterable, Equatable {
 struct AppleSiriRemoteDeviceMatch: Equatable {
     static let vendorID = 0x004C
     static let productID = 0x0315
+    static let products: [Int: XiaomiRemoteModel] = [
+        0x0314: .appleSiriRemoteA2540, productID: .appleSiriRemoteA2854
+    ]
     static let acceptedPrimaryUsagePages: Set<Int> = [0x01, 0x0C, 0x0D, 0xFF00]
 
     static func accepts(vendorID: Int?, productID: Int?, primaryUsagePage: Int?) -> Bool {
         vendorID == Self.vendorID
-            && productID == Self.productID
+            && productID.flatMap { products[$0] } != nil
             && primaryUsagePage.map(acceptedPrimaryUsagePages.contains) == true
     }
 }
@@ -155,6 +158,7 @@ struct AppleSiriRemoteDeviceMatch: Equatable {
 final class AppleSiriRemoteAdapter {
     struct Connection: Equatable {
         let device: RemoteHardwareDeviceIdentity
+        let model: XiaomiRemoteModel
         let fingerprint: String
         let isConnected: Bool
     }
@@ -175,13 +179,7 @@ final class AppleSiriRemoteAdapter {
         let control: AppleSiriRemoteControl
     }
 
-    /// 本文件是**开放仓库的骨架**，不会被实例化：真正驱动苹果遥控器的是私有包
-    /// `SayAllSiriRemote`（`SAYALL_SIRI_REMOTE_ENABLED` 时启用），能力位是那里上报的。
-    ///
-    /// 能力只有一个来源——型号自己的代码 `SayAllSiriRemoteModel.capabilities`。
-    /// **不要把这里那份清单当成事实依据去改**：它与宿主界面无关（宿主从不读它），
-    /// 改了也不会生效，只会制造第二份真相。真正的自报通道见
-    /// `SiriRemoteFeatureIntegration.onDeclaredCapabilitiesChange`。
+    /// The local adapter reports the actual model with each connection.
     static let descriptor = RemoteHardwareDescriptor(
         adapterID: "apple_siri_remote",
         modelID: "a2854",
@@ -200,6 +198,7 @@ final class AppleSiriRemoteAdapter {
     private var interfaces: [UInt: Interface] = [:]
     private var interfaceCountByIdentity: [RemoteHardwareDeviceIdentity: Int] = [:]
     private var fingerprintByIdentity: [RemoteHardwareDeviceIdentity: String] = [:]
+    private var models: [RemoteHardwareDeviceIdentity: XiaomiRemoteModel] = [:]
     private var customMappingEnabled = false
     private var permissionTimer: DispatchSourceTimer?
     private var isPermissionQueryPending = false
@@ -243,10 +242,10 @@ final class AppleSiriRemoteAdapter {
         }
 
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
-        IOHIDManagerSetDeviceMatching(manager, [
-            kIOHIDVendorIDKey as String: AppleSiriRemoteDeviceMatch.vendorID,
-            kIOHIDProductIDKey as String: AppleSiriRemoteDeviceMatch.productID,
-        ] as CFDictionary)
+        IOHIDManagerSetDeviceMatchingMultiple(manager, AppleSiriRemoteDeviceMatch.products.keys.map {
+            [kIOHIDVendorIDKey as String: AppleSiriRemoteDeviceMatch.vendorID,
+             kIOHIDProductIDKey as String: $0]
+        } as CFArray)
         let context = Unmanaged.passUnretained(self).toOpaque()
         IOHIDManagerRegisterDeviceMatchingCallback(manager, appleRemoteDeviceMatched, context)
         IOHIDManagerRegisterDeviceRemovalCallback(manager, appleRemoteDeviceRemoved, context)
@@ -272,7 +271,7 @@ final class AppleSiriRemoteAdapter {
         }
         self.manager = manager
         startPermissionMonitor()
-        logger("APPLE REMOTE START phase=completed result=monitoring model=a2854")
+        logger("APPLE REMOTE START phase=completed result=monitoring")
     }
 
     func stop(
@@ -300,8 +299,10 @@ final class AppleSiriRemoteAdapter {
             IOHIDDeviceClose(interface.device, IOOptionBits(kIOHIDOptionsTypeNone))
         }
         for (identity, fingerprint) in fingerprintByIdentity {
+            guard let model = models[identity] else { continue }
             onConnection?(Connection(
                 device: identity,
+                model: model,
                 fingerprint: fingerprint,
                 isConnected: false
             ))
@@ -313,6 +314,7 @@ final class AppleSiriRemoteAdapter {
         touchLock.unlock()
         interfaceCountByIdentity.removeAll()
         fingerprintByIdentity.removeAll()
+        models.removeAll()
         coalescedControlReports.removeAll()
         preferredTouchDeviceIdentity = nil
         guard let manager else { return }
@@ -338,7 +340,7 @@ final class AppleSiriRemoteAdapter {
             vendorID: vendorID,
             productID: productID,
             primaryUsagePage: usagePage
-        ) else {
+        ), let productID, let model = AppleSiriRemoteDeviceMatch.products[productID] else {
             logger("APPLE REMOTE DEVICE rejected reason=interface_not_approved")
             return
         }
@@ -400,6 +402,7 @@ final class AppleSiriRemoteAdapter {
         let previousCount = interfaceCountByIdentity[identity, default: 0]
         interfaceCountByIdentity[identity] = previousCount + 1
         fingerprintByIdentity[identity] = fingerprint
+        models[identity] = model
         touchLock.lock()
         touchFallbackIdentity = interfaceCountByIdentity.count == 1
             ? interfaceCountByIdentity.keys.first
@@ -408,12 +411,13 @@ final class AppleSiriRemoteAdapter {
         if previousCount == 0 {
             onConnection?(Connection(
                 device: identity,
+                model: model,
                 fingerprint: fingerprint,
                 isConnected: true
             ))
         }
         logger(
-            "APPLE REMOTE DEVICE phase=connected model=a2854 " +
+            "APPLE REMOTE DEVICE phase=connected model=\(model.rawValue) " +
                 "interface_page=\(stableHex(usagePage)) seized=\(isSeized)"
         )
         updateTouchSessionForConnectedDevices(forceRestart: true)
@@ -439,12 +443,14 @@ final class AppleSiriRemoteAdapter {
         if remainingCount == 0 {
             interfaceCountByIdentity.removeValue(forKey: interface.identity)
             fingerprintByIdentity.removeValue(forKey: interface.identity)
+            guard let model = models.removeValue(forKey: interface.identity) else { return }
             onConnection?(Connection(
                 device: interface.identity,
+                model: model,
                 fingerprint: interface.fingerprint,
                 isConnected: false
             ))
-            logger("APPLE REMOTE DEVICE phase=disconnected model=a2854")
+            logger("APPLE REMOTE DEVICE phase=disconnected model=\(model.rawValue)")
         } else {
             interfaceCountByIdentity[interface.identity] = remainingCount
         }
@@ -553,6 +559,7 @@ final class AppleSiriRemoteAdapter {
     }
 
     private func updateTouchSessionForConnectedDevices(forceRestart: Bool = false) {
+        guard onTouchEvent != nil else { return }
         guard customMappingEnabled, !interfaceCountByIdentity.isEmpty else {
             cancelActiveTouch(reason: .superseded)
             stopTouchSession()

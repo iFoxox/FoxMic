@@ -6,6 +6,14 @@ import Testing
 
 @Suite("Apple Remote audio transport")
 struct AppleRemoteAudioTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SAYALL_OPUS_LIBRARY"] != nil))
+    func bundledDecoderProducesTwentyMillisecondsOfPCM() throws {
+        let decoder = try #require(AppleRemoteOpusDecoder(sampleRate: 16_000))
+        let frame = try #require(decoder.decode(Data([0xB8, 0xFF, 0xFE])))
+        #expect(frame.count == 320)
+        #expect(decoder.decode(Data()) == nil)
+    }
+
     @Test func stalePCMCallbacksAreRejectedAfterCaptureStops() {
         var gate = AppleRemoteAudioCaptureGenerationGate()
 

@@ -8,13 +8,13 @@ struct AppSharingTests {
         let english = try components(AppShareLink.url(for: Locale(identifier: "en")))
 
         #expect(chinese.scheme == "https")
-        #expect(chinese.host == "sayall.app")
-        #expect(chinese.path == "/")
+        #expect(chinese.host == "github.com")
+        #expect(chinese.path == "/iFoxox/FoxMic")
         #expect(chinese.queryItems == [URLQueryItem(name: "utm_source", value: "mac_share")])
 
         #expect(english.scheme == "https")
-        #expect(english.host == "sayall.app")
-        #expect(english.path == "/en/")
+        #expect(english.host == "github.com")
+        #expect(english.path == "/iFoxox/FoxMic")
         #expect(english.queryItems == [URLQueryItem(name: "utm_source", value: "mac_share")])
     }
 

@@ -3,21 +3,22 @@ import Testing
 @testable import RemoteMic
 
 struct FeedbackLinkTests {
-    @Test func feedbackUsesPublicMacGuestEntryWithoutCredentials() throws {
-        let components = try #require(URLComponents(
-            url: AppLinks.feedback,
-            resolvingAgainstBaseURL: false
-        ))
+    @Test func projectLinksPointToTheForkWithoutAccountParameters() {
+        #expect(AppLinks.feedback.absoluteString == "https://github.com/iFoxox/FoxMic/releases")
+        #expect(AppLinks.latestReleaseAPI.absoluteString == "https://api.github.com/repos/iFoxox/FoxMic/releases/latest")
+    }
 
-        #expect(components.scheme == "https")
-        #expect(components.host == "my.sayall.app")
-        #expect(components.path == "/api/guest-entry")
-        #expect(components.queryItems == [URLQueryItem(name: "source", value: "mac")])
-
-        let forbiddenNames = ["code", "token", "device", "device_id", "deviceid"]
-        #expect(components.queryItems?.allSatisfy {
-            !forbiddenNames.contains($0.name.lowercased())
-        } == true)
+    @Test func releaseChecksHandleEmptyRepositoriesAndNumericVersions() throws {
+        let data = Data(#"{"tag_name":"v2.10.0","body":"New","draft":false,"prerelease":false}"#.utf8)
+        #expect(try FoxMicRelease.candidate(data: data, status: 200, current: "2.9.9") == FoxMicRelease(version: "2.10.0", notes: "New"))
+        #expect(try FoxMicRelease.candidate(data: data, status: 200, current: "2.10.0") == nil)
+        #expect(try FoxMicRelease.candidate(data: Data(), status: 404, current: "2.9.9") == nil)
+        #expect(throws: UpdateFeedResolutionError.self) {
+            try FoxMicRelease.candidate(data: data, status: 403, current: "2.9.9")
+        }
+        #expect(throws: UpdateFeedResolutionError.self) {
+            try FoxMicRelease.candidate(data: Data(), status: 200, current: "2.9.9")
+        }
     }
 
     @Test func aboutPageOwnsFeedbackWithoutKeepingTheStatusMenuEntry() throws {

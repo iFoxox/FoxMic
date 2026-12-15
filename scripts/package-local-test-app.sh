@@ -1,14 +1,14 @@
 #!/bin/zsh
-# Build and install a local SayAll test app with the project's native packager.
+# Build and install a local FoxMic test app with the project's native packager.
 # Public self-use is the default without private inputs. Integrated local builds
 # require pinned private artifacts and Developer ID signing.
 # Set SAYALL_LOCAL_DEFER_LAUNCH=1 to install without launching.
 set -euo pipefail
 
 ROOT="${0:A:h:h}"
-TARGET="${SAYALL_LOCAL_APP_TARGET:-$HOME/Applications/SayAll.app}"
-FALLBACK="${SAYALL_LOCAL_APP_FALLBACK:-$HOME/Downloads/SayAll-test}/SayAll.app"
-STATE="$HOME/.sayall-local-build"
+TARGET="${FOXMIC_LOCAL_APP_TARGET:-$HOME/Applications/FoxMic.app}"
+FALLBACK="${FOXMIC_LOCAL_APP_FALLBACK:-$HOME/Downloads/FoxMic-test}/FoxMic.app"
+STATE="$HOME/.foxmic-local-build"
 
 private_inputs=false
 for private_input in SAYALL_PRIVATE_SOURCE_ROOT SAYALL_PRIVATE_ARTIFACT_PACKAGE_PATH \
@@ -59,12 +59,12 @@ esac
 zmodload zsh/system
 touch "$STATE.lock"
 if ! zsystem flock -t 0 "$STATE.lock"; then
-  print -u2 "Another SayAll local build is in progress."
+  print -u2 "Another FoxMic local build is in progress."
   exit 1
 fi
 
 max_build=0
-for app in /Applications/SayAll.app "$HOME/Applications/SayAll.app" "$TARGET" "$FALLBACK"; do
+for app in /Applications/FoxMic.app "$HOME/Applications/FoxMic.app" "$TARGET" "$FALLBACK"; do
   value="$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist" 2>/dev/null || true)"
   [[ "$value" == *"Could not extract value"* ]] && value=""
   if [[ "$value" == <-> ]] && (( value > max_build )); then
@@ -110,13 +110,13 @@ else
 fi
 "$ROOT/scripts/build-app.sh"
 
-app="$RELEASE_OUTPUT_DIR/SayAll.app"
+app="$RELEASE_OUTPUT_DIR/FoxMic.app"
 plist="$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$next_build" "$plist"
 plutil -insert SayAllSourceDirty -bool "$dirty" "$plist"
 if [[ "$CODE_SIGN_IDENTITY" == - ]]; then
   codesign --force --timestamp=none --sign - \
-    --requirements '=designated => identifier "com.hd838a.RemoteMic"' \
+    --requirements '=designated => identifier "com.ifoxox.FoxMic"' \
     --entitlements "$ROOT/packaging/app.entitlements" "$app"
 else
   codesign --force --options runtime --timestamp --sign "$CODE_SIGN_IDENTITY" \
@@ -136,17 +136,17 @@ fi
 install_app() {
   local destination="$1" staged backup=""
   mkdir -p "${destination:h}" || return 1
-  staged="$(mktemp -d "${destination:h}/.sayall-stage.XXXXXX")" || return 1
+  staged="$(mktemp -d "${destination:h}/.foxmic-stage.XXXXXX")" || return 1
   {
-    ditto "$app" "$staged/SayAll.app" || return 1
-    codesign --verify --deep --strict "$staged/SayAll.app" || return 1
+    ditto "$app" "$staged/FoxMic.app" || return 1
+    codesign --verify --deep --strict "$staged/FoxMic.app" || return 1
     if [[ -e "$destination" ]]; then
-      backup="$HOME/.Trash/SayAll.app.local-$(date -u +%Y%m%dT%H%M%S)-$$"
+      backup="$HOME/.Trash/FoxMic.app.local-$(date -u +%Y%m%dT%H%M%S)-$$"
       test ! -e "$backup" && mv "$destination" "$backup" || return 1
     fi
-    if ! mv "$staged/SayAll.app" "$destination"; then
+    if ! mv "$staged/FoxMic.app" "$destination"; then
       if [[ -n "$backup" ]] && ! mv "$backup" "$destination"; then
-        print -u2 -- "Could not restore the previous SayAll app. Recover it from: $backup"
+        print -u2 -- "Could not restore the previous FoxMic app. Recover it from: $backup"
         return 2
       fi
       return 1
@@ -157,15 +157,15 @@ install_app() {
   }
 }
 
-for old_app in /Applications/SayAll.app "$TARGET" "$FALLBACK"; do
-  for pid in $(pgrep -fx -- "$old_app/Contents/MacOS/RemoteMic" || true); do
+for old_app in /Applications/FoxMic.app "$TARGET" "$FALLBACK"; do
+  for pid in $(pgrep -fx -- "$old_app/Contents/MacOS/FoxMic" || true); do
     kill -TERM "$pid"
     for attempt in {1..25}; do
       kill -0 "$pid" 2>/dev/null || break
       sleep 0.2
     done
     if kill -0 "$pid" 2>/dev/null; then
-      print -u2 "The previous SayAll instance did not exit."
+      print -u2 "The previous FoxMic instance did not exit."
       exit 1
     fi
   done

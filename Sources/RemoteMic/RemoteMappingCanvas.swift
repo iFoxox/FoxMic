@@ -55,6 +55,21 @@ enum RemoteMappingLayout {
     ]
 
     static let voiceAnchor = UnitPoint(x: 0.630, y: 0.099)
+    static let siriVoiceAnchor = UnitPoint(x: 0.786, y: 0.35)
+    static let siriPlacements: [RemoteMappingPlacement] = [
+        .init(button: .up, side: .left, anchor: .init(x: 0.50, y: 0.13), targetY: 0.08),
+        .init(button: .left, side: .left, anchor: .init(x: 0.30, y: 0.23), targetY: 0.23),
+        .init(button: .down, side: .left, anchor: .init(x: 0.50, y: 0.33), targetY: 0.38),
+        .init(button: .back, side: .left, anchor: .init(x: 0.37, y: 0.44), targetY: 0.53),
+        .init(button: .playPause, side: .left, anchor: .init(x: 0.37, y: 0.56), targetY: 0.68),
+        .init(button: .mute, side: .left, anchor: .init(x: 0.37, y: 0.68), targetY: 0.83),
+        .init(button: .power, side: .right, anchor: .init(x: 0.67, y: 0.055), targetY: 0.215),
+        .init(button: .right, side: .right, anchor: .init(x: 0.70, y: 0.23), targetY: 0.36),
+        .init(button: .ok, side: .right, anchor: .init(x: 0.50, y: 0.23), targetY: 0.505),
+        .init(button: .tv, side: .right, anchor: .init(x: 0.63, y: 0.44), targetY: 0.65),
+        .init(button: .volumeUp, side: .right, anchor: .init(x: 0.63, y: 0.56), targetY: 0.795),
+        .init(button: .volumeDown, side: .right, anchor: .init(x: 0.63, y: 0.68), targetY: 0.94),
+    ]
     static let voiceTargetY: CGFloat = 0.07
 
     static func remotePoint(for anchor: UnitPoint, canvasWidth: CGFloat) -> CGPoint {
@@ -137,6 +152,10 @@ struct RemoteMappingCanvas: View {
     var onVoiceSettings: () -> Void = {}
     /// 方案作用域只覆盖 10 个普通按键；不在范围内的按键置灰且不可点。
     var reservedButtons: Set<RemoteButton> = []
+    private var placements: [RemoteMappingPlacement] {
+        remoteModel?.isAppleSiriRemote == true
+            ? RemoteMappingLayout.siriPlacements : RemoteMappingLayout.buttonPlacements
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -152,7 +171,7 @@ struct RemoteMappingCanvas: View {
 
                 connectionLines(metrics: metrics)
 
-                ForEach(RemoteMappingLayout.buttonPlacements) { placement in
+                ForEach(placements) { placement in
                     mappingCard(placement.button)
                         .frame(width: metrics.cardWidth, height: metrics.cardHeight)
                         .position(
@@ -174,7 +193,7 @@ struct RemoteMappingCanvas: View {
 
     private func connectionLines(metrics: Metrics) -> some View {
         Canvas { context, _ in
-            for placement in RemoteMappingLayout.buttonPlacements {
+            for placement in placements {
                 drawConnection(
                     context: &context,
                     start: metrics.remotePoint(for: placement.anchor),
@@ -186,7 +205,8 @@ struct RemoteMappingCanvas: View {
             }
             drawConnection(
                 context: &context,
-                start: metrics.remotePoint(for: RemoteMappingLayout.voiceAnchor),
+                start: metrics.remotePoint(for: remoteModel?.isAppleSiriRemote == true
+                    ? RemoteMappingLayout.siriVoiceAnchor : RemoteMappingLayout.voiceAnchor),
                 end: metrics.cardEdgePoint(side: .right, targetY: RemoteMappingLayout.voiceTargetY),
                 side: .right,
                 selected: voiceActive,
@@ -455,12 +475,44 @@ private enum MappingRemoteImageResource {
     }
 }
 
+struct LocalSiriRemoteDrawing: View {
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let voice = RemoteMappingLayout.siriVoiceAnchor
+            ZStack {
+                RoundedRectangle(cornerRadius: size.width * 0.09)
+                    .fill(LinearGradient(colors: [.gray, Color(white: 0.91), Color(white: 0.7), .gray],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: size.width * 0.57)
+                    .shadow(color: .black.opacity(0.22), radius: 5, y: 4)
+                Circle().fill(Color(white: 0.14)).frame(width: size.width * 0.49)
+                    .position(x: size.width / 2, y: size.height * 0.23)
+                ForEach(RemoteMappingLayout.siriPlacements) { item in
+                    let diameter = size.width * (item.button == .ok ? 0.30 : item.button.isDirectional ? 0.085 : 0.155)
+                    Image(systemName: item.button.systemImage)
+                        .font(.system(size: size.width * 0.055, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: diameter, height: diameter)
+                        .background(Color(white: 0.09), in: Circle())
+                        .position(x: size.width * item.anchor.x, y: size.height * item.anchor.y)
+                }
+                Capsule().fill(Color(white: 0.25))
+                    .frame(width: size.width * 0.026, height: size.height * 0.09)
+                    .position(x: size.width * voice.x, y: size.height * voice.y)
+            }.frame(width: size.width, height: size.height)
+        }.accessibilityHidden(true)
+    }
+}
+
 private struct MappingRemotePhoto: View {
     let model: XiaomiRemoteModel?
 
     var body: some View {
         Group {
-            if let photo = MappingRemoteImageResource.image(for: model) {
+            if model?.isAppleSiriRemote == true {
+                LocalSiriRemoteDrawing()
+            } else if let photo = MappingRemoteImageResource.image(for: model) {
                 Image(nsImage: photo)
                     .resizable()
                     .aspectRatio(contentMode: .fill)

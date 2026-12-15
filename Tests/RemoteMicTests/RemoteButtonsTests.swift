@@ -219,7 +219,7 @@ struct RemoteButtonsTests {
             ($0.displayName(using: localization), $0.bundleIdentifier)
         })
         #expect(mappings == [
-            localization.text("app.name"): "com.hd838a.RemoteMic",
+            localization.text("app.name"): "com.ifoxox.FoxMic",
             "Codex": "com.openai.codex",
             "WorkBuddy": "com.tencent.workbuddy.mac",
             "Claude": "com.anthropic.claudefordesktop",
@@ -3694,8 +3694,8 @@ struct RemoteButtonsTests {
         #expect(!focusAttempted)
     }
 
-    @Test func openingSayAllReopensItsWindowEvenWhenAlreadyFrontmost() {
-        let bundleURL = URL(fileURLWithPath: "/Applications/SayAll.app")
+    @Test func openingFoxMicReopensItsWindowEvenWhenAlreadyFrontmost() {
+        let bundleURL = URL(fileURLWithPath: "/Applications/FoxMic.app")
         var opened: PresetApplication?
         let handled = KeyboardInjector.send(
             .openRemoteMic,

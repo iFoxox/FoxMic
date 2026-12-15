@@ -40,14 +40,7 @@ private struct BundledAppIconDefinition {
 struct AppIconCatalog {
     // Register future icons here with a stable semantic ID and a matching
     // Resources/AppIcons/<resourceName>.png file.
-    private static let bundledDefinitions: [BundledAppIconDefinition] = [
-        BundledAppIconDefinition(
-            id: .facetedDuck,
-            resourceName: "faceted-duck",
-            titleKey: "about.preferences.app_icon_faceted_duck",
-            contentScale: 0.92
-        ),
-    ]
+    private static let bundledDefinitions: [BundledAppIconDefinition] = []
 
     let options: [AppIconOption]
 
@@ -100,7 +93,7 @@ struct AppIconCatalog {
         if options.contains(where: { $0.id == requestedIdentifier }) {
             return requestedIdentifier
         }
-        return options.contains { $0.id == .facetedDuck } ? .facetedDuck : .standard
+        return .standard
     }
 
     func image(for requestedIdentifier: AppIconIdentifier) -> NSImage {
@@ -169,7 +162,7 @@ final class AppIconController {
         catalog = .live()
         applyImage = { image in
             // Native AppKit and SwiftUI alerts read this named image, not the Dock override.
-            // Keep the bundle's opaque ICNS separate from the selected rounded runtime logo.
+            // Keep native alerts in sync with the current Dock icon.
             NSImage(named: NSImage.applicationIconName)?.setName(nil)
             image.setName(NSImage.applicationIconName)
             let application = NSApplication.shared

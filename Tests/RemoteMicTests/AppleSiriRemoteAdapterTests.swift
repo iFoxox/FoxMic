@@ -5,14 +5,14 @@ import Foundation
 import Testing
 @testable import RemoteMic
 
-@Suite("Apple Siri Remote A2854 adapter")
+@Suite("Apple Siri Remote A2540 and A2854 adapter")
 struct AppleSiriRemoteAdapterTests {
     private let device = RemoteHardwareDeviceIdentity(
         adapterID: "apple_siri_remote",
         instanceID: "test-device"
     )
 
-    @Test func acceptsOnlyA2854ApprovedInterfaces() {
+    @Test func acceptsOnlyApprovedInterfaces() {
         for usagePage in [0x01, 0x0C, 0x0D, 0xFF00] {
             #expect(AppleSiriRemoteDeviceMatch.accepts(
                 vendorID: 0x004C,
@@ -20,10 +20,14 @@ struct AppleSiriRemoteAdapterTests {
                 primaryUsagePage: usagePage
             ))
         }
-        #expect(!AppleSiriRemoteDeviceMatch.accepts(
+        #expect(AppleSiriRemoteDeviceMatch.accepts(
             vendorID: 0x004C,
             productID: 0x0314,
             primaryUsagePage: 0x0C
+        ))
+        #expect(AppleSiriRemoteDeviceMatch.products[0x0314] == .appleSiriRemoteA2540)
+        #expect(!AppleSiriRemoteDeviceMatch.accepts(
+            vendorID: 0x004C, productID: 0x0269, primaryUsagePage: 0x01
         ))
         #expect(!AppleSiriRemoteDeviceMatch.accepts(
             vendorID: 0x004C,
@@ -31,6 +35,23 @@ struct AppleSiriRemoteAdapterTests {
             primaryUsagePage: 0x20
         ))
     }
+
+    #if LOCAL_SIRI_REMOTE
+    @Test func localAdapterForwardsSiriEdgesAndCancellation() throws {
+        for phase in [RemoteHardwareControlPhase.began, .ended, .cancelled] {
+            let value = try #require(SiriRemoteFeatureIntegration.localEvent(.init(
+                device: device, controlID: "siri", phase: phase,
+                timestampUptime: 1, sequence: 2,
+                cancellationReason: phase == .cancelled ? .deviceDisconnected : nil
+            )))
+            #expect(value.control == .siri)
+            #expect(value.phase.rawValue == phase.rawValue)
+            #expect(value.device.instanceToken == device.instanceID)
+            #expect(value.sequence == 2)
+            if phase == .cancelled { #expect(value.cancellationReason == "device_disconnected") }
+        }
+    }
+    #endif
 
     @Test func mapsKnownA2854Usages() {
         let expected: [((UInt32, UInt32), AppleSiriRemoteControl)] = [

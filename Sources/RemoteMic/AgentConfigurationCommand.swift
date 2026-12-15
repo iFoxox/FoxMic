@@ -158,7 +158,7 @@ enum AgentConfigurationCommand {
             )
         }
 
-        let domainName = Bundle.main.bundleIdentifier ?? "com.hd838a.RemoteMic"
+        let domainName = Bundle.main.bundleIdentifier ?? "com.ifoxox.FoxMic"
         let defaults = UserDefaults.standard
         let previousDomain = defaults.persistentDomain(forName: domainName)
         let stageSuiteName = "\(domainName).agent-stage.\(UUID().uuidString)"
@@ -263,7 +263,7 @@ enum AgentConfigurationCommand {
     private static func recoverInterruptedConfigurationIfNeeded() {
         let defaults = UserDefaults.standard
         guard let backup = defaults.dictionary(forKey: backupKey) else { return }
-        let domainName = Bundle.main.bundleIdentifier ?? "com.hd838a.RemoteMic"
+        let domainName = Bundle.main.bundleIdentifier ?? "com.ifoxox.FoxMic"
         restore(backup, in: defaults, name: domainName)
         defaults.removeObject(forKey: backupKey)
         AppLogger.shared.write("ONBOARDING AI_CONFIG outcome=rollback reason=interrupted")

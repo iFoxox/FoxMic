@@ -84,6 +84,9 @@ final class MembershipFeatureIntegration: ObservableObject, @unchecked Sendable 
     @Published private(set) var serviceEnvironmentForDiagnostics = "unavailable"
 
     private var localeIdentifier: String
+    #if !SAYALL_MEMBERSHIP_ENABLED
+    @MainActor private lazy var localPhrases = LocalPhrases(defaults: .standard)
+    #endif
     #if canImport(SayAllHostBridge)
     /// 把私有侧的展示请求翻译成公开仓气泡；只在私有桥存在时编译。
     /// 一致性继承了 `@MainActor`，所以只能惰性创建，不能在属性初始化阶段构造。
@@ -105,6 +108,9 @@ final class MembershipFeatureIntegration: ObservableObject, @unchecked Sendable 
     init(localeIdentifier: String = Locale.current.identifier,
          configuration: MembershipFeatureConfiguration? = .current()) {
         self.localeIdentifier = localeIdentifier
+        #if !SAYALL_MEMBERSHIP_ENABLED
+        canUseCommonPhrases = true
+        #endif
         #if SAYALL_MEMBERSHIP_ENABLED && canImport(SayAllMembershipHostAdapter)
         if let configuration {
             Task { @MainActor [weak self] in self?.configure(configuration) }
@@ -180,6 +186,8 @@ final class MembershipFeatureIntegration: ObservableObject, @unchecked Sendable 
     func openCommonPhrases(source: String = "host_action") -> Bool {
         #if SAYALL_MEMBERSHIP_ENABLED && canImport(SayAllMembershipHostAdapter)
         MainActor.assumeIsolated { adapter?.openCommonPhrases(source: source) ?? false }
+        #elseif !SAYALL_MEMBERSHIP_ENABLED
+        MainActor.assumeIsolated { localPhrases.open(source: source, preview: source == "settings_example") }
         #else
         false
         #endif
@@ -188,6 +196,8 @@ final class MembershipFeatureIntegration: ObservableObject, @unchecked Sendable 
     func openCommonPhrasesPreview(source: String = "host_preview") -> Bool {
         #if SAYALL_MEMBERSHIP_ENABLED && canImport(SayAllMembershipHostAdapter)
         MainActor.assumeIsolated { adapter?.openCommonPhrasesPreview(source: source) ?? false }
+        #elseif !SAYALL_MEMBERSHIP_ENABLED
+        MainActor.assumeIsolated { localPhrases.open(source: source, preview: true) }
         #else
         false
         #endif
@@ -196,6 +206,8 @@ final class MembershipFeatureIntegration: ObservableObject, @unchecked Sendable 
     func claimsCommonPhrase(button: String, source: String) -> Bool {
         #if SAYALL_MEMBERSHIP_ENABLED && canImport(SayAllMembershipHostAdapter)
         MainActor.assumeIsolated { adapter?.claimsCommonPhrase(button: button, source: source) ?? false }
+        #elseif !SAYALL_MEMBERSHIP_ENABLED
+        MainActor.assumeIsolated { localPhrases.claims(button, source: source) }
         #else
         false
         #endif
@@ -204,6 +216,8 @@ final class MembershipFeatureIntegration: ObservableObject, @unchecked Sendable 
     func handleCommonPhrase(button: String, phase: String, source: String) -> Bool {
         #if SAYALL_MEMBERSHIP_ENABLED && canImport(SayAllMembershipHostAdapter)
         MainActor.assumeIsolated { adapter?.handleCommonPhrase(button: button, phase: phase, source: source) ?? false }
+        #elseif !SAYALL_MEMBERSHIP_ENABLED
+        MainActor.assumeIsolated { localPhrases.handle(button, phase: phase, source: source) }
         #else
         false
         #endif
@@ -212,12 +226,16 @@ final class MembershipFeatureIntegration: ObservableObject, @unchecked Sendable 
     func resetCommonPhrases(source: String) {
         #if SAYALL_MEMBERSHIP_ENABLED && canImport(SayAllMembershipHostAdapter)
         MainActor.assumeIsolated { adapter?.resetCommonPhrases(source: source) }
+        #elseif !SAYALL_MEMBERSHIP_ENABLED
+        MainActor.assumeIsolated { localPhrases.reset(source) }
         #endif
     }
 
     func closeCommonPhrases(reason: String = "host_close") {
         #if SAYALL_MEMBERSHIP_ENABLED && canImport(SayAllMembershipHostAdapter)
         MainActor.assumeIsolated { adapter?.closeCommonPhrases(reason: reason) }
+        #elseif !SAYALL_MEMBERSHIP_ENABLED
+        MainActor.assumeIsolated { localPhrases.close() }
         #endif
     }
 
@@ -228,6 +246,8 @@ final class MembershipFeatureIntegration: ObservableObject, @unchecked Sendable 
     ) -> AnyView {
         #if SAYALL_MEMBERSHIP_ENABLED && canImport(SayAllMembershipHostAdapter)
         adapter?.commonPhrasesSettingsView(onReturn: onReturn, onOpenMembership: onOpenMembership) ?? AnyView(EmptyView())
+        #elseif !SAYALL_MEMBERSHIP_ENABLED
+        AnyView(LocalPhraseEditor(store: localPhrases, onReturn: onReturn))
         #else
         AnyView(EmptyView())
         #endif
@@ -254,6 +274,14 @@ final class MembershipFeatureIntegration: ObservableObject, @unchecked Sendable 
     ///
     /// 因此这里不能被用来拦住 `siriRemoteEnabled`（那会连带停掉连接和按键），
     /// 只用于决定按下 Siri 键时是否允许开始采集。
+    var siriVoiceNeedsMembership: Bool {
+        #if LOCAL_SIRI_REMOTE
+        false
+        #else
+        !canUseSiriRemoteVoice
+        #endif
+    }
+
     var canUseSiriRemoteVoice: Bool {
         switch buttonProfilesAccessDecision {
         case .allowed, .temporarilyOffline, .authorized: return true

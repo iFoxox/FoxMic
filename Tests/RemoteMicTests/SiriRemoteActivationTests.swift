@@ -89,7 +89,9 @@ struct SiriRemoteActivationTests {
         model.prepareSiriRemoteFromUserAction()
         #if SAYALL_SIRI_REMOTE_ENABLED
         #expect(!AppSettings(defaults: defaults).siriRemoteNeedsUserAction)
-        #if !canImport(SayAllSiriRemote)
+        #if LOCAL_SIRI_REMOTE
+        #expect(model.siriRemoteAudioStatus == "waiting_for_remote")
+        #elseif !canImport(SayAllSiriRemote)
         #expect(model.siriRemoteAudioStatus == "preparing_hci")
         #endif
         #else

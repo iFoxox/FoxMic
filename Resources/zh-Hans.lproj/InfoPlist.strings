@@ -1,5 +1,5 @@
-"CFBundleDisplayName" = "无线麦 SayAll";
-"CFBundleName" = "无线麦 SayAll";
-"NSBluetoothAlwaysUsageDescription" = "连接支持的遥控器和 Apple Watch，接收按键与麦克风声音。";
-"NSLocalNetworkUsageDescription" = "连接附近 iPhone、iPad 或 Apple Watch 上的无线麦 SayAll，接收按键与麦克风声音。";
+"CFBundleDisplayName" = "FoxMic（狐麦）";
+"CFBundleName" = "FoxMic（狐麦）";
+"NSBluetoothAlwaysUsageDescription" = "连接支持的遥控器，接收按键与麦克风声音。";
+"NSLocalNetworkUsageDescription" = "经你允许，狐麦可在局域网内发现和连接设备。";
 "NSMicrophoneUsageDescription" = "仅在你启用时，使用所选麦克风进行语音输入。";

@@ -94,11 +94,9 @@ enum StatusItemPresentation: String, Equatable {
         showsHoverTooltip: Bool = StatusItemPresentation.supportsHoverTooltip()
     ) {
         let isStreaming = self == .streaming || self == .streamingWarning || self == .streamingCritical
-        let resourceName = isStreaming ? "StatusIconActiveTemplate" : "StatusIconTemplate"
-        let fallbackSymbol = isStreaming ? "mic.fill" : "dot.radiowaves.left.and.right"
-        // Named images are shared. Keep localized descriptions local to this status item.
-        let templateImage = (NSImage(named: NSImage.Name(resourceName))?.copy() as? NSImage)
-            ?? NSImage(systemSymbolName: fallbackSymbol, accessibilityDescription: description)
+        let templateImage = isStreaming
+            ? NSImage(systemSymbolName: "waveform", accessibilityDescription: description)
+            : Self.foxTemplate()
         let image: NSImage?
         switch self {
         case .streamingWarning:
@@ -117,6 +115,28 @@ enum StatusItemPresentation: String, Equatable {
         button.appearsDisabled = self == .disconnected
         button.toolTip = showsHoverTooltip ? description : nil
         button.setAccessibilityLabel(description)
+    }
+
+    // A monochrome silhouette stays legible at menu bar size in either appearance.
+    private static func foxTemplate() -> NSImage {
+        NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            let face = NSBezierPath()
+            face.move(to: NSPoint(x: 1.5, y: 1))
+            for point in [(6.5, 4.5), (11.5, 4.5), (16.5, 1.0), (16.0, 7.5),
+                          (18.0, 10.5), (14.0, 12.5), (10.0, 16.5), (8.0, 16.5),
+                          (4.0, 12.5), (0.0, 10.5), (2.0, 7.5)] {
+                face.line(to: NSPoint(x: point.0, y: point.1))
+            }
+            face.close()
+            face.windingRule = .evenOdd
+            for x: CGFloat in [4, 11] {
+                face.appendOval(in: NSRect(x: x, y: 8, width: 3, height: 2.5))
+            }
+            face.appendOval(in: NSRect(x: 7.5, y: 12, width: 3, height: 2))
+            NSColor.black.setFill()
+            face.fill()
+            return true
+        }
     }
 
     private static func coloredImage(_ source: NSImage?, color: NSColor) -> NSImage? {

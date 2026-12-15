@@ -4646,7 +4646,7 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         // 语音是否可用改由按键入口的 `canStartAppleRemoteVoice` 判定。
         AppLogger.shared.write(
             "ONBOARDING SIRI_REMOTE phase=completed result=preserved " +
-                "voice_entitlement=\(membershipFeature.canUseSiriRemoteVoice ? "granted" : "required")"
+                "voice_membership_required=\(membershipFeature.siriVoiceNeedsMembership)"
         )
         settings.completeOnboarding()
     }
@@ -6831,13 +6831,17 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
             }
             // 苹果遥控器只有语音是会员功能；连接、按键与触摸此前已经放行。
             // 无权益时按键不进入采集，也不唤醒输入法，避免出现「有反应但没字」。
-            guard canStartAppleRemoteVoice else {
+            guard event.phase != .began || canStartAppleRemoteVoice else {
+                #if LOCAL_SIRI_REMOTE
+                AppLogger.shared.write("APPLE REMOTE VOICE phase=blocked result=audio_unavailable")
+                #else
                 if event.phase == .began {
                     AppLogger.shared.write(
                         "APPLE REMOTE VOICE phase=blocked result=membership_required " +
                             "reason=siri_remote_voice_entitlement"
                     )
                 }
+                #endif
                 return
             }
             if event.phase == .began {
@@ -7727,8 +7731,12 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
     ///
     /// 只作用于语音；连接、按键映射与触摸不受影响。
     private var canStartAppleRemoteVoice: Bool {
+        #if LOCAL_SIRI_REMOTE
+        return siriRemoteAudioStatus == "ready"
+        #else
         if settings.onboardingStep != .complete { return true }
         return membershipFeature.canUseSiriRemoteVoice
+        #endif
     }
 
     private func beginAppleRemoteVoice(for device: SiriRemoteDeviceIdentity) {
@@ -9119,7 +9127,10 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
 
     var isSiriRemoteHelperInstalled: Bool {
         if let screenshotSiriComponentInstalled { return screenshotSiriComponentInstalled }
-        #if SAYALL_SIRI_REMOTE_ENABLED
+        #if LOCAL_SIRI_REMOTE
+        return FileManager.default.isExecutableFile(atPath: Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Helpers/FoxMicAppleRemoteAudioCapture").path)
+        #elseif SAYALL_SIRI_REMOTE_ENABLED
         return AppleRemoteComponentInstallation.isInstalled()
         #else
         return true
@@ -9189,6 +9200,7 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
     func activateSiriRemoteFromCard() {
         guard !isStreaming, activePhysicalVoiceControlSource != .siriRemote else { return }
         AppLogger.shared.write("REMOTE CARD_ACTION phase=requested action=enable source=user")
+        #if !LOCAL_SIRI_REMOTE
         if !OnboardingBuildCapabilities.isSiriRemoteComponentAvailable() {
             // The upgrade path may contain the App but not the optional PKG component.
             let alert = NSAlert()
@@ -9198,13 +9210,14 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
             alert.addButton(withTitle: localization.text("about.hardware.download"))
             alert.addButton(withTitle: localization.text("common.action.cancel"))
             if alert.runModal() == .alertFirstButtonReturn {
-                NSWorkspace.shared.open(URL(string: "https://github.com/HD838A/remote-mic-app/releases/latest")!)
+                NSWorkspace.shared.open(URL(string: "https://github.com/iFoxox/FoxMic/releases")!)
                 AppLogger.shared.write("REMOTE CARD_ACTION phase=completed action=enable result=installer_page_opened")
             } else {
                 AppLogger.shared.write("REMOTE CARD_ACTION phase=cancelled action=enable result=cancelled")
             }
             return
         }
+        #endif
         setSiriRemoteEnabled(true)
     }
 
@@ -9322,7 +9335,7 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
             buttonReason = "hid_monitor_missing"
         }
 
-        let voiceRequired = !profile.model.isAppleSiriRemote || membershipFeature.canUseSiriRemoteVoice
+        let voiceRequired = !profile.model.isAppleSiriRemote || usesAppleVoice
         let voice: RemoteFunctionReadiness
         let voiceReason: String
         if !voiceRequired {
@@ -9407,6 +9420,14 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         }
     }
 
+    private var usesAppleVoice: Bool {
+        #if LOCAL_SIRI_REMOTE
+        return settings.siriRemoteEnabled
+        #else
+        return membershipFeature.canUseSiriRemoteVoice
+        #endif
+    }
+
     private func siriRemoteAudioStatusClass(_ status: String) -> String {
         if status == "ready" { return "ready" }
         if status.hasPrefix("unavailable:") { return "unavailable" }
@@ -9419,7 +9440,7 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         status: RemoteDeviceCardStatus,
         history: Bool = false
     ) -> Bool {
-        let voiceRequired = !profile.model.isAppleSiriRemote || membershipFeature.canUseSiriRemoteVoice
+        let voiceRequired = !profile.model.isAppleSiriRemote || usesAppleVoice
         return RemoteVoiceRecoveryPolicy.shouldOfferAudioRecovery(
             connected: isRemoteConnected(profile.id),
             history: history,
@@ -9505,10 +9526,10 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         macMicrophoneDevices = [
             AudioDeviceInfo(id: 0, uid: "screenshot-mic", name: builtInName),
         ]
-        audioDevices = [AudioDeviceInfo(id: 0, uid: "MiRemoteV2ch_UID", name: "SayAll")]
+        audioDevices = [AudioDeviceInfo(id: 0, uid: "MiRemoteV2ch_UID", name: "MiRemoteV 2ch")]
         settings.macMicrophoneInputUID = "screenshot-mic"
         settings.selectedAudioDeviceUID = "MiRemoteV2ch_UID"
-        audioStatus = LocalizedMessage("audio.output.current_format", arguments: ["SayAll"])
+        audioStatus = LocalizedMessage("audio.output.current_format", arguments: ["MiRemoteV 2ch"])
         switch state {
         case "armed": macMicrophoneState = .armed; macMicrophoneEnabled = true
         case "recording": macMicrophoneState = .recording; macMicrophoneEnabled = true
@@ -9617,12 +9638,12 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         settings.selectRemoteProfile(active)
         isConnected = !connectedRemoteProfileIDs.isEmpty
         settings.selectedAudioDeviceUID = "screenshot-output"
-        audioDevices = [AudioDeviceInfo(id: 0, uid: "screenshot-output", name: "SayAll")]
+        audioDevices = [AudioDeviceInfo(id: 0, uid: "screenshot-output", name: "MiRemoteV 2ch")]
         if scenario == "audio" {
             audioStatus = LocalizedMessage("audio.output.selected_unavailable")
             isAudioOutputReady = false
         } else {
-            audioStatus = LocalizedMessage("audio.output.current_format", arguments: ["SayAll"])
+            audioStatus = LocalizedMessage("audio.output.current_format", arguments: ["MiRemoteV 2ch"])
             isAudioOutputReady = true
         }
         connectionStatus = LocalizedMessage(isConnected ? "common.status.connected" : "connection.history.empty")
@@ -9652,8 +9673,8 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         settings.selectRemoteProfile(chromecast)
         isConnected = true
         settings.selectedAudioDeviceUID = "screenshot-output"
-        audioDevices = [AudioDeviceInfo(id: 0, uid: "screenshot-output", name: "SayAll")]
-        audioStatus = LocalizedMessage("audio.output.current_format", arguments: ["SayAll"])
+        audioDevices = [AudioDeviceInfo(id: 0, uid: "screenshot-output", name: "MiRemoteV 2ch")]
+        audioStatus = LocalizedMessage("audio.output.current_format", arguments: ["MiRemoteV 2ch"])
         isAudioOutputReady = true
         connectionStatus = LocalizedMessage("connection.status.apple_remote_connected")
         voiceShortcutStatus = LocalizedMessage("connection.history.voice_key_ready")
@@ -9675,8 +9696,8 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         settings.selectRemoteProfile(xiaomi)
         isConnected = false
         settings.selectedAudioDeviceUID = "screenshot-output"
-        audioDevices = [AudioDeviceInfo(id: 0, uid: "screenshot-output", name: "SayAll")]
-        audioStatus = LocalizedMessage("audio.output.current_format", arguments: ["SayAll"])
+        audioDevices = [AudioDeviceInfo(id: 0, uid: "screenshot-output", name: "MiRemoteV 2ch")]
+        audioStatus = LocalizedMessage("audio.output.current_format", arguments: ["MiRemoteV 2ch"])
         connectionStatus = LocalizedMessage("connection.history.empty")
         voiceShortcutStatus = LocalizedMessage("connection.history.voice_key_ready")
         isAudioOutputReady = true

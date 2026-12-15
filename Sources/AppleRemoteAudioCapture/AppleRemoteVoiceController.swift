@@ -13,10 +13,9 @@ final class AppleRemoteVoiceController {
 
     init?() {
         manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
-        IOHIDManagerSetDeviceMatching(manager, [
-            kIOHIDVendorIDKey as String: 0x004C,
-            kIOHIDProductIDKey as String: 0x0315,
-        ] as CFDictionary)
+        IOHIDManagerSetDeviceMatchingMultiple(manager, [0x0314, 0x0315].map {
+            [kIOHIDVendorIDKey as String: 0x004C, kIOHIDProductIDKey as String: $0]
+        } as CFArray)
         guard IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
             return nil
         }
@@ -61,6 +60,7 @@ final class AppleRemoteVoiceController {
         let count = CFSetGetCount(devices)
         var values = [UnsafeRawPointer?](repeating: nil, count: count)
         CFSetGetValues(devices, &values)
+        var matched: IOHIDDevice?
         for value in values {
             guard let value else { continue }
             let device = Unmanaged<IOHIDDevice>.fromOpaque(value).takeUnretainedValue()
@@ -73,9 +73,11 @@ final class AppleRemoteVoiceController {
                 kIOHIDPrimaryUsageKey as CFString
             ) as? NSNumber)?.intValue
             if usagePage == 0xFF00, usage == 0x000B {
-                return device
+                // Never enable a microphone on an arbitrary remote.
+                guard matched == nil else { return nil }
+                matched = device
             }
         }
-        return nil
+        return matched
     }
 }

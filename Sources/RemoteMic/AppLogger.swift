@@ -37,7 +37,7 @@ final class AppLogger: PublicDiagnosticEventSink {
     }
 
     private static let systemLogger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "SayAll",
+        subsystem: Bundle.main.bundleIdentifier ?? "FoxMic",
         category: "AppLogger"
     )
     static let defaultMaximumFileSize: UInt64 = 10_000_000
@@ -88,21 +88,21 @@ final class AppLogger: PublicDiagnosticEventSink {
         let fileManager = FileManager.default
         let base = fileManager.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Logs", isDirectory: true)
-            .appendingPathComponent("RemoteMic", isDirectory: true)
+            .appendingPathComponent("FoxMic", isDirectory: true)
         let sessionName = UUID().uuidString.replacingOccurrences(of: "-", with: "")
             .prefix(8)
         let day = Self.dayIdentifier(Date())
         let loggingEnabled = Self.shouldEnableSharedLogging()
         self.init(
             logURL: base.appendingPathComponent(
-                "sayall.app-\(day)-session-\(sessionName).rmlog"
+                "foxmic-\(day)-session-\(sessionName).rmlog"
             ),
             metadata: .current(),
             fileManager: fileManager,
             publicKeyDataProvider: { DiagnosticLogPublicKeyConfiguration.current() },
             publicEventStore: loggingEnabled ? PublicDiagnosticEventStore(fileURL:
                 fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                    .appendingPathComponent("SayAll/Diagnostics/public-events.json")
+                    .appendingPathComponent("FoxMic/Diagnostics/public-events.json")
             ) : nil,
             isEnabled: loggingEnabled
         )
@@ -715,7 +715,7 @@ final class AppLogger: PublicDiagnosticEventSink {
     }
 
     private static func plaintextLogURL(for encryptedURL: URL) -> URL {
-        if encryptedURL.lastPathComponent.hasPrefix("sayall.app-") {
+        if encryptedURL.lastPathComponent.hasPrefix("foxmic-") {
             return encryptedURL.deletingLastPathComponent()
                 .appendingPathComponent("runtime.log")
         }

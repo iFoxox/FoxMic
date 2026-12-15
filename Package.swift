@@ -2,9 +2,7 @@
 import Foundation
 import PackageDescription
 
-var packageDependencies: [Package.Dependency] = [
-    .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.6"),
-]
+var packageDependencies: [Package.Dependency] = []
 let privateSwiftPMEnabled = ProcessInfo.processInfo.environment[
     "SAYALL_ENABLE_PRIVATE_SWIFTPM"
 ] == "1"
@@ -18,7 +16,6 @@ var remoteMicDependencies: [Target.Dependency] = [
     "AppleRemoteAudioCore",
     "AppleRemoteHCIProtocol",
     "AppleRemotePacketLogger",
-    .product(name: "Sparkle", package: "Sparkle"),
 ]
 var remoteMicTestDependencies: [Target.Dependency] = [
     "RemoteMic",
@@ -354,6 +351,9 @@ if profilesAuthorizedAccessAvailable {
 }
 if siriRemoteEnabled {
     remoteMicSwiftSettings.append(.define("SAYALL_SIRI_REMOTE_ENABLED"))
+} else if !privateArtifactsAvailable {
+    remoteMicSwiftSettings.append(.define("SAYALL_SIRI_REMOTE_ENABLED"))
+    remoteMicSwiftSettings.append(.define("LOCAL_SIRI_REMOTE"))
 }
 if chromecastEnabled {
     remoteMicSwiftSettings.append(.define("SAYALL_CHROMECAST_ENABLED"))
@@ -503,6 +503,9 @@ if buttonProfilesTestAccessEnabled {
 }
 if siriRemoteEnabled {
     remoteMicTestSwiftSettings.append(.define("SAYALL_SIRI_REMOTE_ENABLED"))
+} else if !privateArtifactsAvailable {
+    remoteMicTestSwiftSettings.append(.define("SAYALL_SIRI_REMOTE_ENABLED"))
+    remoteMicTestSwiftSettings.append(.define("LOCAL_SIRI_REMOTE"))
 }
 if chromecastEnabled {
     remoteMicTestSwiftSettings.append(.define("SAYALL_CHROMECAST_ENABLED"))
@@ -693,11 +696,11 @@ if let hardwareSimulationPath = ProcessInfo.processInfo.environment[
 }
 
 let package = Package(
-    name: "RemoteMic",
+    name: "FoxMic",
     platforms: [macOSPlatform],
     products: [
         .executable(
-            name: "RemoteMic",
+            name: "FoxMic",
             targets: ["RemoteMic"]
         ),
         .executable(

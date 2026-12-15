@@ -337,7 +337,7 @@ enum OnboardingScreenshotRenderer {
             backing: .buffered,
             defer: false
         )
-        window.title = "无线麦"
+        window.title = "狐麦"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none

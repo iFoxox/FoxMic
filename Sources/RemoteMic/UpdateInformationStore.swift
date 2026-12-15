@@ -19,6 +19,41 @@ enum UpdateFeedResolutionError: Error {
     case invalidResponse
 }
 
+/// Release metadata is informational. Downloads always open the fork's Releases page.
+struct FoxMicRelease: Equatable {
+    let version: String
+    let notes: String?
+
+    static func latest(after current: String) async throws -> Self? {
+        var request = URLRequest(url: AppLinks.latestReleaseAPI, timeoutInterval: 15)
+        request.setValue("FoxMic", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw UpdateFeedResolutionError.invalidResponse
+        }
+        return try candidate(data: data, status: http.statusCode, current: current)
+    }
+
+    static func candidate(data: Data, status: Int, current: String) throws -> Self? {
+        struct Metadata: Decodable {
+            let tag_name: String
+            let body: String?
+            let draft: Bool
+            let prerelease: Bool
+        }
+        // A new public fork has no latest release until its first stable tag is published.
+        if status == 404 { return nil }
+        guard status == 200, data.count <= 1_048_576,
+              let metadata = try? JSONDecoder().decode(Metadata.self, from: data),
+              !metadata.draft, !metadata.prerelease,
+              let version = UpdateVersion.normalized(metadata.tag_name),
+              UpdateVersion.normalized(current) != nil
+        else { throw UpdateFeedResolutionError.invalidResponse }
+        guard UpdateVersion.isNewer(version, than: current) else { return nil }
+        return Self(version: version, notes: metadata.body)
+    }
+}
+
 enum UpdateFeedResolver {
     struct ResolvedFeed: Equatable {
         let url: URL

@@ -15,7 +15,7 @@ struct SayAllDeepLinkRequest: Equatable {
 
     static func parse(_ url: URL) -> Self? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.scheme?.lowercased() == "sayall",
+              components.scheme?.lowercased() == "foxmic",
               components.host?.lowercased() == "launch",
               components.user == nil,
               components.password == nil,

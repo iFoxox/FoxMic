@@ -64,7 +64,7 @@ enum SettingsScreenshotRenderer {
             if language == .english {
                 return value == "long" ? "Christopher Alexander Anderson" : "Christopher Anderson"
             }
-            return "春风十里无线麦设计验证账户"
+            return "春风十里狐麦设计验证账户"
         } ?? (language == .english ? "Test account" : "测试账户")
         let opensShortcutEditor = ProcessInfo.processInfo.environment[
             "REMOTE_MIC_SETTINGS_SCREENSHOT_OPEN_SHORTCUT_EDITOR"
@@ -324,8 +324,8 @@ enum SettingsScreenshotRenderer {
             // Give interactive review a disposable record without accessing user history.
             try transcriptStore.append(TranscriptRecord(
                 sessionID: UUID(), startedAt: Date().addingTimeInterval(-2), endedAt: Date(),
-                applicationName: "SayAll", bundleIdentifier: "com.sayall.screenshot",
-                source: .unknown, originalTranscript: "SayAll UI review"
+                applicationName: "FoxMic", bundleIdentifier: "com.sayall.screenshot",
+                source: .unknown, originalTranscript: "FoxMic UI review"
             ))
             settings.localTranscriptHistoryEnabled = true
             settings.addAllowedTranscriptApplications(["com.sayall.screenshot"])
@@ -395,7 +395,11 @@ enum SettingsScreenshotRenderer {
             model.configureAppleRemoteComponentEntryForSettingsScreenshot(state)
         }
         let updateInformation = UpdateInformationStore(userDefaults: defaults)
-        seedAvailableUpdate(updateInformation, language: language)
+        if ProcessInfo.processInfo.environment["FOXMIC_SCREENSHOT_UPDATE"] == "1" {
+            seedAvailableUpdate(updateInformation, language: language)
+        } else {
+            updateInformation.setUpToDate()
+        }
         if ProcessInfo.processInfo.environment[
             "REMOTE_MIC_SETTINGS_SCREENSHOT_UPDATE_SEEN"
         ] == "1" {
@@ -545,7 +549,7 @@ enum SettingsScreenshotRenderer {
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 backing: .buffered, defer: false)
-            window.title = "SayAll — Settings Review"
+            window.title = "FoxMic — Settings Review"
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.titlebarSeparatorStyle = .none
@@ -605,7 +609,7 @@ enum SettingsScreenshotRenderer {
                 defer: false
             )
             window.contentViewController = hostingController
-            window.title = "SayAll — UI check"
+            window.title = "FoxMic — UI check"
             window.setContentSize(size)
             window.orderFront(nil)
             showNoticeFixtureIfNeeded(noticeFixture, section: section, localization: localization)

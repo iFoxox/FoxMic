@@ -30,11 +30,11 @@ if [[ "$#" -gt 1 ]]; then
   print -u2 "usage: $0 [APP]"
   exit 1
 fi
-APP="${1:-$RELEASE_OUTPUT_DIR/SayAll.app}"
+APP="${1:-$RELEASE_OUTPUT_DIR/FoxMic.app}"
 PLIST="$APP/Contents/Info.plist"
-BINARY="$APP/Contents/MacOS/RemoteMic"
-MCP_HELPER="$APP/Contents/Helpers/SayAllMCP"
-APPLE_REMOTE_AUDIO_HELPER="$APP/Contents/Helpers/SayAllAppleRemoteAudioCapture"
+BINARY="$APP/Contents/MacOS/FoxMic"
+MCP_HELPER="$APP/Contents/Helpers/FoxMicMCP"
+APPLE_REMOTE_AUDIO_HELPER="$APP/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
 APPLE_REMOTE_HCI_SERVICE="$APP/Contents/Helpers/SayAllAppleRemoteHCIService"
 APPLE_REMOTE_HCI_UPGRADE_SERVICE="$APP/Contents/Library/LaunchServices/com.hd838a.SayAll.AppleRemoteHCIService"
 OPUS_DYLIB="$APP/Contents/Frameworks/libopus.0.dylib"
@@ -42,10 +42,10 @@ SPARKLE_FRAMEWORK="$APP/Contents/Frameworks/Sparkle.framework"
 APP_ICON="$APP/Contents/Resources/AppIcon.icns"
 ICON_SOURCE="$ROOT/Resources/AppIcon.png"
 EXPECTED_ICON_ICNS="$ROOT/Resources/AppIcon.icns"
-ICON_CORNER_STYLE="opaque"
+ICON_CORNER_STYLE="transparent"
 if [[ "$RELEASE_VARIANT" == "intel" ]]; then
   APP_ICON="$APP/Contents/Resources/AppIcon.icns"
-  ICON_SOURCE="$ROOT/Resources/AppIcons/faceted-duck.png"
+  ICON_SOURCE="$ROOT/Resources/AppIcon-intel.png"
   EXPECTED_ICON_ICNS="$ROOT/Resources/AppIcon-intel.icns"
   ICON_CORNER_STYLE="transparent"
 fi
@@ -131,6 +131,7 @@ SAYALL_SIRI_REMOTE_INCLUDED="$(plutil -extract SayAllSiriRemoteIncluded raw -o -
 [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == *"Could not extract value"* ]] && SAYALL_SIRI_REMOTE_INCLUDED=""
 SAYALL_SIRI_REMOTE_RESOURCE_BUNDLE="$APP/Contents/Resources/SayAllSiriRemote_SayAllSiriRemote.bundle"
 SAYALL_CHROMECAST_RESOURCE_BUNDLE="$APP/Contents/Resources/SayAllChromecast_SayAllChromecast.bundle"
+LOCAL_SIRI_AUDIO="$(plutil -extract FoxMicLocalSiriAudio raw -o - "$PLIST")"
 case "$SAYALL_SIRI_REMOTE_INCLUDED" in
   true)
     test -x "$APPLE_REMOTE_AUDIO_HELPER"
@@ -148,9 +149,18 @@ case "$SAYALL_SIRI_REMOTE_INCLUDED" in
     }
     ;;
   false|"")
-    test ! -e "$APPLE_REMOTE_AUDIO_HELPER"
     test ! -e "$APPLE_REMOTE_HCI_SERVICE"
-    test ! -e "$OPUS_DYLIB"
+    if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
+      test -x "$APPLE_REMOTE_AUDIO_HELPER"
+      test -f "$OPUS_DYLIB"
+      codesign --verify --strict "$APPLE_REMOTE_AUDIO_HELPER"
+      codesign --verify --strict "$OPUS_DYLIB"
+      test "$(lipo -archs "$APPLE_REMOTE_AUDIO_HELPER")" = "$RELEASE_ARCH"
+      test "$(lipo -archs "$OPUS_DYLIB")" = "$RELEASE_ARCH"
+    else
+      test ! -e "$APPLE_REMOTE_AUDIO_HELPER"
+      test ! -e "$OPUS_DYLIB"
+    fi
     test ! -e "$SAYALL_SIRI_REMOTE_RESOURCE_BUNDLE"
     ;;
   *)
@@ -158,10 +168,7 @@ case "$SAYALL_SIRI_REMOTE_INCLUDED" in
     exit 1
     ;;
 esac
-test -d "$SPARKLE_FRAMEWORK"
-test -x "$SPARKLE_FRAMEWORK/Versions/B/Sparkle"
-test -x "$SPARKLE_FRAMEWORK/Versions/B/Autoupdate"
-test -x "$SPARKLE_FRAMEWORK/Versions/B/Updater.app/Contents/MacOS/Updater"
+test ! -e "$SPARKLE_FRAMEWORK"
 SAYALL_CHROMECAST_INCLUDED="$(plutil -extract SayAllChromecastIncluded raw -o - "$PLIST" 2>/dev/null || true)"
 [[ "$SAYALL_CHROMECAST_INCLUDED" == *"Could not extract value"* ]] && SAYALL_CHROMECAST_INCLUDED=""
 case "$SAYALL_CHROMECAST_INCLUDED" in
@@ -187,9 +194,7 @@ fi
 test ! -e "$APP/Contents/Resources/CommonPhrases/built-in.md"
 test -f "$APP/Contents/Resources/LICENSE.md"
 test -f "$APP/Contents/Resources/README.md"
-test -f "$APP/Contents/Resources/TECHNICAL.md"
 test -f "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
-test -f "$APP/Contents/Resources/TROUBLESHOOTING.md"
 test -f "$APP/Contents/Resources/COPYRIGHT.md"
 test -f "$APP/Contents/Resources/LOGO-LICENSE.md"
 test -f "$APP/Contents/Resources/FirstInstallGuide.md"
@@ -255,7 +260,7 @@ for (index, path) in CommandLine.arguments.dropFirst(2).enumerated() {
     for (x, y) in corners {
         let alpha = representation.colorAt(x: x, y: y)?.alphaComponent ?? 1
         if transparentCorners && alpha > (1.0 / 255.0) {
-            fail("packaged Intel app icon corner is not transparent: \(path) (\(x),\(y))")
+            fail("packaged app icon corner is not transparent: \(path) (\(x),\(y))")
         }
         if !transparentCorners && alpha < (1.0 - 1.0 / 255.0) {
             fail("packaged app icon corner is not opaque: \(path) (\(x),\(y))")
@@ -270,10 +275,7 @@ for (index, path) in CommandLine.arguments.dropFirst(2).enumerated() {
     }
 }
 SWIFT
-test -f "$APP/Contents/Resources/StatusIconTemplate.png"
-test -f "$APP/Contents/Resources/StatusIconTemplate@2x.png"
-test -f "$APP/Contents/Resources/StatusIconActiveTemplate.png"
-test -f "$APP/Contents/Resources/StatusIconActiveTemplate@2x.png"
+test ! -e "$APP/Contents/Resources/AppIcons/faceted-duck.png"
 LOCALIZATION_DIRS=("$APP"/Contents/Resources/*.lproj(N))
 if (( ${#LOCALIZATION_DIRS} == 0 )); then
   print -u2 "app bundle contains no localization resources"
@@ -281,29 +283,29 @@ if (( ${#LOCALIZATION_DIRS} == 0 )); then
 fi
 test -d "$APP/Contents/Resources/en.lproj"
 test -f "$APP/Contents/Resources/en.lproj/Glossary.md"
-rg -q '^"CFBundleDisplayName" = "SayAll";$' \
+rg -q '^"CFBundleDisplayName" = "FoxMic";$' \
   "$APP/Contents/Resources/en.lproj/InfoPlist.strings"
-rg -q '^"CFBundleName" = "SayAll";$' \
+rg -q '^"CFBundleName" = "FoxMic";$' \
   "$APP/Contents/Resources/en.lproj/InfoPlist.strings"
-rg -q '^"CFBundleDisplayName" = "无线麦 SayAll";$' \
+rg -q '^"CFBundleDisplayName" = "FoxMic（狐麦）";$' \
   "$APP/Contents/Resources/zh-Hans.lproj/InfoPlist.strings"
-rg -q '^"CFBundleName" = "无线麦 SayAll";$' \
+rg -q '^"CFBundleName" = "FoxMic（狐麦）";$' \
   "$APP/Contents/Resources/zh-Hans.lproj/InfoPlist.strings"
-rg -q '^"app.name" = "SayAll";$' "$APP/Contents/Resources/en.lproj/Localizable.strings"
+rg -q '^"app.name" = "FoxMic";$' "$APP/Contents/Resources/en.lproj/Localizable.strings"
 # The localization rules live in one script so macOS CI can run the same check
 # against the source tree before any signed build exists.
 "$ROOT/scripts/verify-localizations.sh" "${LOCALIZATION_DIRS[@]}"
 
 test "$(plutil -extract CFBundleIdentifier raw -o - "$PLIST")" = \
-  "com.hd838a.RemoteMic"
+  "com.ifoxox.FoxMic"
 test "$(plutil -extract LSUIElement raw -o - "$PLIST")" = "true"
 test "$(plutil -extract LSMinimumSystemVersion raw -o - "$PLIST")" = \
   "$RELEASE_MIN_SYSTEM_VERSION"
 test "$(plutil -extract CFBundleDevelopmentRegion raw -o - "$PLIST")" = "en"
-test "${APP:t}" = "SayAll.app"
-test "$(plutil -extract CFBundleDisplayName raw -o - "$PLIST")" = "SayAll"
-test "$(plutil -extract CFBundleName raw -o - "$PLIST")" = "SayAll"
-test "$(plutil -extract CFBundleExecutable raw -o - "$PLIST")" = "RemoteMic"
+test "${APP:t}" = "FoxMic.app"
+test "$(plutil -extract CFBundleDisplayName raw -o - "$PLIST")" = "FoxMic"
+test "$(plutil -extract CFBundleName raw -o - "$PLIST")" = "FoxMic"
+test "$(plutil -extract CFBundleExecutable raw -o - "$PLIST")" = "FoxMic"
 test "$(plutil -extract CFBundleIconFile raw -o - "$PLIST")" = "AppIcon"
 SAYALL_BUILD_CHANNEL="$(plutil -extract SayAllBuildChannel raw -o - "$PLIST" 2>/dev/null || true)"
 [[ "$SAYALL_BUILD_CHANNEL" == *"Could not extract value"* ]] && SAYALL_BUILD_CHANNEL=""
@@ -315,12 +317,13 @@ if [[ "$SAYALL_BUILD_CHANNEL" == "local" || "$SAYALL_BUILD_CHANNEL" == "release"
   REQUIRE_DIAGNOSTIC_SERVICE=1
 fi
 test -n "$(plutil -extract NSBluetoothAlwaysUsageDescription raw -o - "$PLIST")"
-test "$(plutil -extract SUFeedURL raw -o - "$PLIST")" = "$RELEASE_FEED_URL"
-test "$(plutil -extract SUEnableAutomaticChecks raw -o - "$PLIST")" = "true"
-test "$(plutil -extract SUScheduledCheckInterval raw -o - "$PLIST")" = "86400"
-test "$(plutil -extract SUAutomaticallyUpdate raw -o - "$PLIST")" = "false"
-test "$(plutil -extract SUAllowsAutomaticUpdates raw -o - "$PLIST")" = "false"
-test -n "$(plutil -extract SUPublicEDKey raw -o - "$PLIST")"
+for key in SUFeedURL SUPublicEDKey HardwareAnnouncementURL; do
+  if plutil -type "$key" "$PLIST" >/dev/null 2>&1; then
+    print -u2 "Unexpected upstream configuration: $key"
+    exit 1
+  fi
+done
+test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw -o - "$PLIST")" = foxmic
 if plutil -type SayAllDiagnosticPublicKey "$PLIST" >/dev/null 2>&1; then
   SAYALL_DIAGNOSTIC_PUBLIC_KEY_BASE64="$(
     plutil -extract SayAllDiagnosticPublicKey raw -expect string -o - "$PLIST"
@@ -581,13 +584,10 @@ if [[ "$REQUIRE_DEVELOPER_ID_SIGNING" == "1" ]]; then
       "$OPUS_DYLIB"
     )
   fi
-  for signed_component in \
-    "${signed_components[@]}" \
-    "$SPARKLE_FRAMEWORK/Versions/B/XPCServices/Installer.xpc" \
-    "$SPARKLE_FRAMEWORK/Versions/B/XPCServices/Downloader.xpc" \
-    "$SPARKLE_FRAMEWORK/Versions/B/Autoupdate" \
-    "$SPARKLE_FRAMEWORK/Versions/B/Updater.app" \
-    "$SPARKLE_FRAMEWORK"; do
+  if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
+    signed_components+=("$APPLE_REMOTE_AUDIO_HELPER" "$OPUS_DYLIB")
+  fi
+  for signed_component in "${signed_components[@]}"; do
     COMPONENT_SIGNATURE_DETAILS="$(codesign -dvvv "$signed_component" 2>&1)"
     print -r -- "$COMPONENT_SIGNATURE_DETAILS" | rg -q '^Authority=Developer ID Application:'
     print -r -- "$COMPONENT_SIGNATURE_DETAILS" | \
@@ -637,20 +637,9 @@ if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
 fi
 otool -l "$BINARY" | rg -A2 'LC_RPATH' | rg -q '@executable_path/\.\./Frameworks'
 
-if [[ "$RELEASE_VARIANT" == "intel" ]]; then
-  for sparkle_binary in \
-    "$SPARKLE_FRAMEWORK/Versions/B/Sparkle" \
-    "$SPARKLE_FRAMEWORK/Versions/B/Autoupdate" \
-    "$SPARKLE_FRAMEWORK/Versions/B/Updater.app/Contents/MacOS/Updater" \
-    "$SPARKLE_FRAMEWORK/Versions/B/XPCServices/Installer.xpc/Contents/MacOS/Installer" \
-    "$SPARKLE_FRAMEWORK/Versions/B/XPCServices/Downloader.xpc/Contents/MacOS/Downloader"; do
-    test "$(lipo -archs "$sparkle_binary")" = "x86_64"
-  done
-fi
-
-EXPECTED_APP_FILES=$'Contents/Helpers/SayAllMCP\nContents/Info.plist\nContents/MacOS/RemoteMic\nContents/Resources/AppIcon.icns\nContents/Resources/COPYRIGHT.md\nContents/Resources/FirstInstallGuide.md\nContents/Resources/LICENSE.md\nContents/Resources/LOGO-LICENSE.md\nContents/Resources/RC001-remote-photo.png\nContents/Resources/RC003-remote-photo.png\nContents/Resources/README.md\nContents/Resources/StatusIconActiveTemplate.png\nContents/Resources/StatusIconActiveTemplate@2x.png\nContents/Resources/StatusIconTemplate.png\nContents/Resources/StatusIconTemplate@2x.png\nContents/Resources/TECHNICAL.md\nContents/Resources/THIRD_PARTY_NOTICES.md\nContents/Resources/TROUBLESHOOTING.md\nContents/_CodeSignature/CodeResources'
+EXPECTED_APP_FILES=$'Contents/Helpers/FoxMicMCP\nContents/Info.plist\nContents/MacOS/FoxMic\nContents/Resources/AppIcon.icns\nContents/Resources/COPYRIGHT.md\nContents/Resources/FirstInstallGuide.md\nContents/Resources/LICENSE.md\nContents/Resources/LOGO-LICENSE.md\nContents/Resources/RC001-remote-photo.png\nContents/Resources/RC003-remote-photo.png\nContents/Resources/README.md\nContents/Resources/THIRD_PARTY_NOTICES.md\nContents/_CodeSignature/CodeResources'
 if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
-  EXPECTED_APP_FILES=$'Contents/Frameworks/libopus.0.dylib\nContents/Helpers/SayAllAppleRemoteAudioCapture\nContents/Helpers/SayAllAppleRemoteHCIService\nContents/Library/LaunchServices/com.hd838a.SayAll.AppleRemoteHCIService\n'"$EXPECTED_APP_FILES"
+  EXPECTED_APP_FILES=$'Contents/Frameworks/libopus.0.dylib\nContents/Helpers/FoxMicAppleRemoteAudioCapture\nContents/Helpers/SayAllAppleRemoteHCIService\nContents/Library/LaunchServices/com.hd838a.SayAll.AppleRemoteHCIService\n'"$EXPECTED_APP_FILES"
 fi
 while IFS= read -r expected_file; do
   test -f "$APP/$expected_file"
@@ -675,6 +664,7 @@ for source_localization_dir in "$ROOT"/Resources/*.lproj(N); do
   localization_name="${source_localization_dir:t}"
   while IFS= read -r source_file; do
     relative_path="${source_file#$source_localization_dir/}"
+    [[ "$relative_path" == ReleaseHistory.md ]] && continue
     test -f "$APP/Contents/Resources/$localization_name/$relative_path"
   done < <(find "$source_localization_dir" -type f | LC_ALL=C sort)
 done

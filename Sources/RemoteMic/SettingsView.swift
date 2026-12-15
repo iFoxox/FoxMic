@@ -66,7 +66,7 @@ struct SettingsSection: RawRepresentable, Hashable, CaseIterable, Identifiable {
         case .membership: return "crown.fill"
         case .mapping: return "keyboard"
         case .applications: return "square.grid.2x2"
-        case .statistics: return "person.crop.circle"
+        case .statistics: return "chart.bar"
         case .commonPhrases: return "text.quote"
         case .transcripts: return "text.bubble.fill"
         case .permissions: return "shield.lefthalf.filled"
@@ -106,7 +106,7 @@ struct SettingsDiagnosticSnapshot: Equatable {
 
     var summary: String {
         [
-            "SayAll settings diagnostics",
+            "FoxMic settings diagnostics",
             "app_version=\(appVersion)",
             "permission_bluetooth=\(bluetoothGranted)",
             "permission_input_monitoring=\(inputMonitoringGranted)",
@@ -1147,7 +1147,7 @@ struct SettingsView: View {
             ) + (showsSidebarBadge(for: section) ? 12 : 0)
         }
         return SettingsPageBehavior.sidebarWidth(
-            headerTitleWidth: SettingsPageBehavior.sidebarHeaderTextWidth("SayAll"),
+            headerTitleWidth: SettingsPageBehavior.sidebarHeaderTextWidth("FoxMic"),
             headerVersionWidth: SettingsPageBehavior.sidebarTextWidth(
                 currentVersion,
                 size: SettingsPageBehavior.sidebarHeaderVersionFontSize,
@@ -1158,12 +1158,6 @@ struct SettingsView: View {
     }
 
     private func sidebarTitleString(_ section: SettingsSection) -> String {
-        if section == .statistics {
-            return SettingsPageBehavior.sidebarAccountTitle(
-                accountDisplayName: sidebarAccountDisplayName ?? membershipFeature.accountDisplayName,
-                loginTitle: localization.text("settings.section.login")
-            )
-        }
         if section == .privateFeature || section == .macros || section == .buttonProfiles
             || section == .membership || section.supplementalID != nil {
             return sectionTitle(section)
@@ -1189,7 +1183,7 @@ struct SettingsView: View {
                     )
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: -2) {
-                    Text(verbatim: "SayAll")
+                    Text(verbatim: "FoxMic")
                         .font(BrandFont.sidebarTitleFont(size: SettingsPageBehavior.sidebarHeaderTitleFontSize))
                     Text(currentVersion)
                         .font(.system(size: SettingsPageBehavior.sidebarHeaderVersionFontSize))
@@ -1289,12 +1283,6 @@ struct SettingsView: View {
     }
 
     private func sidebarTitle(_ section: SettingsSection) -> Text {
-        if section == .statistics {
-            return Text(SettingsPageBehavior.sidebarAccountTitle(
-                accountDisplayName: sidebarAccountDisplayName ?? membershipFeature.accountDisplayName,
-                loginTitle: localization.text("settings.section.login")
-            ))
-        }
         if section == .privateFeature || section == .macros || section == .buttonProfiles
             || section == .membership || section.supplementalID != nil {
             return Text(sectionTitle(section))
@@ -1512,7 +1500,24 @@ struct SettingsView: View {
                     VStack(spacing: 14) {
                         connectionDevicePanel
                         devicesPanel
-#if SAYALL_SIRI_REMOTE_ENABLED
+#if LOCAL_SIRI_REMOTE
+                        GlassPanel {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Toggle("local.siri.enable", isOn: Binding(
+                                    get: { settings.siriRemoteEnabled },
+                                    set: { model.setSiriRemoteEnabled($0) }
+                                ))
+                                .disabled(model.activePhysicalVoiceControlSource == .siriRemote)
+                                if settings.siriRemoteEnabled {
+                                    Text(localSiriStatus)
+                                        .font(.callout).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Button("local.siri.retry") { model.prepareSiriRemoteFromUserAction() }
+                                        .disabled(model.isStreaming || model.activePhysicalVoiceControlSource == .siriRemote)
+                                }
+                            }
+                        }
+#elseif SAYALL_SIRI_REMOTE_ENABLED
                         if showsAppleRemoteComponentInstallation {
                             appleRemoteComponentInstallation
                         }
@@ -1520,7 +1525,7 @@ struct SettingsView: View {
                     }
                         .frame(width: SettingsPageBehavior.mappingRemoteCardWidth + 32, alignment: .top)
                     VStack(spacing: 14) {
-                        phoneConnectionsPanel
+                        if membershipFeature.canStartCompanionConnection { phoneConnectionsPanel }
                         audioSettingsPanel
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -1537,7 +1542,17 @@ struct SettingsView: View {
         }
     }
 
-#if SAYALL_SIRI_REMOTE_ENABLED
+#if LOCAL_SIRI_REMOTE
+    private var localSiriStatus: String {
+        switch model.siriRemoteAudioStatus {
+        case "ready": return localization.text("local.siri.ready")
+        case "waiting_for_remote": return localization.text("local.siri.waiting")
+        case "unavailable:hci_voice_tracing_disabled": return localization.text("local.siri.profile")
+        case "unavailable:multiple_remotes": return localization.text("local.siri.multiple")
+        default: return localization.text("local.siri.status") + " " + model.siriRemoteAudioStatus
+        }
+    }
+#elseif SAYALL_SIRI_REMOTE_ENABLED
     /// Upgrade users can have the App without the optional PKG component.
     /// This module only installs the component; it does not touch remote cards.
     private var showsAppleRemoteComponentInstallation: Bool {
@@ -2012,6 +2027,8 @@ struct SettingsView: View {
         if settings.selectedRemoteProfile?.model.isAppleSiriRemote == true {
             #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
             SiriRemoteConnectionPhoto()
+            #elseif LOCAL_SIRI_REMOTE
+            LocalSiriRemoteDrawing().frame(width: 82, height: 166)
             #else
             UnrecognizedRemotePhoto()
                 .frame(width: 82, height: 166)
@@ -2060,7 +2077,7 @@ struct SettingsView: View {
         DisclosureGroup(localization.text("audio.virtual_mic.guide.title")) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("audio.virtual_mic.guide.install")
-                Link(destination: AppLinks.githubRepository.appendingPathComponent("releases/latest")) {
+                Link(destination: AppLinks.githubRepository) {
                     Label("audio.virtual_mic.guide.download", systemImage: "arrow.up.right.square")
                 }
                 Text("audio.virtual_mic.guide.refresh")
@@ -4299,7 +4316,7 @@ struct SettingsView: View {
     }
 
     private func requiresSiriRemoteMembership(for profile: RemoteDeviceProfile) -> Bool {
-        profile.model.isAppleSiriRemote && !membershipFeature.canUseSiriRemoteVoice
+        profile.model.isAppleSiriRemote && membershipFeature.siriVoiceNeedsMembership
     }
 
     private func remoteModelName(_ profile: RemoteDeviceProfile) -> String {
@@ -5601,7 +5618,7 @@ struct SettingsView: View {
                     systemImage: selectedAction == .openCommonPhrases
                         ? "checkmark.circle.fill"
                         : "circle",
-                    badge: membershipFeature.canUseCommonPhrases
+                    badge: membershipFeature.isFeatureVisible && membershipFeature.canUseCommonPhrases
                         ? localization.text("membership.badge")
                         : nil
                 )
@@ -7709,12 +7726,8 @@ struct SettingsView: View {
 
                                     Spacer(minLength: 12)
 
-                                    Toggle(
-                                        "about.version.check_prerelease",
-                                        isOn: $settings.checksForPreReleaseUpdates
-                                    )
-                                    .toggleStyle(.switch)
-                                    .font(.system(size: 12))
+                                    Link("about.version.history", destination: AppLinks.releases)
+                                        .font(.system(size: 12))
                                 }
 
                                 Divider()
@@ -7723,7 +7736,7 @@ struct SettingsView: View {
                                 if case let .available(update) = updateInformation.state {
                                     HStack {
                                         Spacer()
-                                        Button(action: checkForUpdates) {
+                                        Link(destination: AppLinks.releases) {
                                             Text(String(
                                                 format: localization.text("about.version.update_to"),
                                                 locale: localization.locale,
@@ -7741,7 +7754,6 @@ struct SettingsView: View {
                         .overlay(alignment: .bottom) { Divider() }
                     }
 
-                    hardwareAnnouncementPanel
 
                     inlinePermissionsSection
 
@@ -7793,9 +7805,10 @@ struct SettingsView: View {
 
                             Divider()
 
-                            appIconPreferenceRow
-
-                            Divider()
+                            if appIconCatalog.options.count > 1 {
+                                appIconPreferenceRow
+                                Divider()
+                            }
 
                             HStack(spacing: 24) {
                                 HStack(spacing: 10) {
@@ -7994,30 +8007,6 @@ struct SettingsView: View {
                             }
                             .padding(.vertical, 8)
 
-                            Button {
-                                CommunityHelpLog.write("requested", source: .settings)
-                                isCommunityHelpPresented = true
-                            } label: {
-                                SettingsRowHeader(
-                                    systemName: "qrcode",
-                                    detailSpacing: 0,
-                                    title: {
-                                        Text(verbatim: localization.text("community.help.entry"))
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(.secondary)
-                                            .multilineTextAlignment(.leading)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    },
-                                    detail: {
-                                        EmptyView()
-                                    }
-                                )
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .focusable(false)
-                            .padding(.vertical, 6)
-                            .accessibilityIdentifier("settings.community_help")
                             }
                         }
                     }
@@ -8039,11 +8028,7 @@ struct SettingsView: View {
             }
         }
         .onAppear {
-            hardwareAnnouncements.refresh()
             guard !SettingsVisualRenderingPolicy.isScreenshotHarness else { return }
-            guard UpdateCheckPolicy(
-                checksForPreReleaseUpdates: settings.checksForPreReleaseUpdates
-            ).refreshesAboutInformationOnAppear else { return }
             refreshUpdateInformation()
         }
     }
@@ -8075,10 +8060,6 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             })
             Spacer(minLength: 16)
-            Link(destination: localization.localizedWebsiteURL) {
-                Label("about.support.website", systemImage: "globe")
-            }
-            .compatibilityButtonStyle(.standard)
             Link(destination: AppLinks.githubRepository) {
                 Label("about.support.github", systemImage: "link")
             }
@@ -9003,7 +8984,7 @@ enum CompatibilityButtonStyle {
     case prominent
 }
 
-private enum SettingsVisualRenderingPolicy {
+enum SettingsVisualRenderingPolicy {
     static let isScreenshotHarness = ProcessInfo.processInfo.environment[
         "REMOTE_MIC_SETTINGS_SCREENSHOT_DIR"
     ] != nil
@@ -9708,10 +9689,10 @@ private enum ConfigurationFilePanel {
         panel.prompt = prompt
         if includesPortableConfiguration {
             panel.allowedFileTypes = ["sayall"]
-            panel.nameFieldStringValue = "sayall-configurations.sayall"
+            panel.nameFieldStringValue = "FoxMic-configurations.sayall"
         } else {
             panel.allowedContentTypes = [.json]
-            panel.nameFieldStringValue = "Remote-Mic-Settings.json"
+            panel.nameFieldStringValue = "FoxMic-Settings.json"
         }
         panel.canCreateDirectories = true
         return panel.runModal() == .OK ? panel.url : nil

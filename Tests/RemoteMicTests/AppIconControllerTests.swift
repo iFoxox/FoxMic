@@ -45,8 +45,8 @@ struct AppIconControllerTests {
         #expect(complete.options.map(\.id) == [.standard, .facetedDuck])
         #expect(complete.resolvedIdentifier(for: .facetedDuck) == .facetedDuck)
         #expect(complete.image(for: .facetedDuck) === facetedDuck)
-        #expect(complete.resolvedIdentifier(for: missingIdentifier) == .facetedDuck)
-        #expect(complete.image(for: missingIdentifier) === facetedDuck)
+        #expect(complete.resolvedIdentifier(for: missingIdentifier) == .standard)
+        #expect(complete.image(for: missingIdentifier) === standard)
         #expect(complete.image(for: .standard) === standard)
     }
 
@@ -75,7 +75,7 @@ struct AppIconControllerTests {
             app.applicationIconImage = originalDockIcon
         }
 
-        // Reproduce the bundle's opaque icon being cached before the runtime icon applies.
+        // The packaged icon and the runtime fallback should both have rounded corners.
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let square = try #require(NSImage(contentsOf: root.appendingPathComponent("Resources/AppIcon.png")))
@@ -83,7 +83,7 @@ struct AppIconControllerTests {
         #expect(square.setName(NSImage.applicationIconName))
         app.applicationIconImage = square
         let initial = try #require(NSAlert().icon?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
-        #expect(initial.colorAt(x: 0, y: 0)?.alphaComponent == 1)
+        #expect(initial.colorAt(x: 0, y: 0)?.alphaComponent ?? 1 <= 1.0 / 255.0)
 
         let controller = AppIconController()
         for identifier in [AppIconIdentifier.facetedDuck, .standard, .facetedDuck] {
@@ -107,7 +107,7 @@ struct AppIconControllerTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = AppSettings(defaults: defaults)
-        #expect(settings.appIconIdentifier == .facetedDuck)
+        #expect(settings.appIconIdentifier == .standard)
 
         settings.appIconIdentifier = .facetedDuck
         let reloaded = AppSettings(defaults: defaults)
@@ -138,14 +138,14 @@ struct AppIconControllerTests {
     }
 
     @Test
-    func bundledFacetedDuckSourceAssetIsAFullSizeRoundedPNG() throws {
+    func bundledFoxMicSourceAssetIsAFullSizeRoundedPNG() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
         let url = root
             .appendingPathComponent("Resources/AppIcons")
-            .appendingPathComponent("faceted-duck.png")
+            .appendingPathComponent("standard.png")
         let data = try Data(contentsOf: url)
         let representation = try #require(NSBitmapImageRep(data: data))
         #expect(representation.pixelsWide == 1024)

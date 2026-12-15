@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Application localization")
 struct LocalizationTests {
-    @Test func onboardingCopyExplainsMembershipTrialAndActualMicrophoneNames() throws {
+    @Test func onboardingCopyExplainsLocalAudioAndActualMicrophoneNames() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         for language in ["zh-Hans", "en"] {
@@ -15,16 +15,10 @@ struct LocalizationTests {
             for (key, value) in copy where key.hasPrefix("onboarding.") {
                 #expect(!value.hasSuffix("。") && (!value.hasSuffix(".") || value.hasSuffix("...")), "\(language): \(key)")
             }
-            #expect(copy["onboarding.control_source.siri_remote.detail"]?.contains(language == "en" ? "membership" : "会员") == true)
+            #expect(copy["onboarding.control_source.siri_remote.detail"]?.contains(language == "en" ? "membership" : "会员") == false)
             #expect(copy["onboarding.complete.siri_membership"]?.isEmpty == false)
-            for key in [
-                "onboarding.voice_tool.guide.open_other.detail",
-                "onboarding.voice_tool.guide.screenshot.vokie_step_2",
-            ] {
-                #expect(copy[key]?.contains("SayAll") == true)
-            }
-            #expect(copy["onboarding.voice_tool.guide.screenshot.vokie_step_2"]?
-                .contains("MiRemoteV 2ch") == true)
+            #expect(copy["onboarding.voice_tool.guide.open_other.detail"]?.contains("MiRemoteV 2ch") == true)
+            #expect(copy["onboarding.voice_tool.guide.screenshot.vokie_step_2"]?.contains("MiRemoteV 2ch") == true)
             let recommendation = try #require(copy["onboarding.voice_tool.other.detail"])
             #expect(recommendation == (language == "en"
                 ? "We recommend a keyboard with voice typing"
@@ -74,8 +68,8 @@ struct LocalizationTests {
             at: repositoryRoot.appendingPathComponent("Resources/en.lproj/Localizable.strings")
         )
 
-        #expect(chinese["permission.helper.product"] == "无线麦 SayAll")
-        #expect(english["permission.helper.product"] == "SayAll")
+        #expect(chinese["permission.helper.product"] == "狐麦")
+        #expect(english["permission.helper.product"] == "FoxMic")
         #expect(chinese["permission.helper.drag"] == "拖我")
         #expect(english["permission.helper.drag"] == "Drag me")
         #expect(chinese["permission.helper.hint"] == "拖入列表，或点 + 添加")
@@ -92,10 +86,10 @@ struct LocalizationTests {
         #expect(english["permission.helper.drag_failed"] == "Couldn't drag. Click + to add.")
         #expect(chinese["permission.helper.reopen"] == "重新打开系统设置")
         #expect(english["permission.helper.reopen"] == "Reopen System Settings")
-        #expect(chinese["permission.helper.accessibility_label"]?.contains("无线麦 SayAll") == true)
-        #expect(english["permission.helper.accessibility_label"]?.contains("SayAll") == true)
+        #expect(chinese["permission.helper.accessibility_label"]?.contains("狐麦") == true)
+        #expect(english["permission.helper.accessibility_label"]?.contains("FoxMic") == true)
         #expect(chinese["permission.helper.product"]?.contains("Remote Mic") == false)
-        #expect(english["permission.helper.product"] == "SayAll")
+        #expect(english["permission.helper.product"] == "FoxMic")
     }
 
     @Test func communityHelpCopyUsesUnifiedProductNaming() throws {
@@ -106,23 +100,8 @@ struct LocalizationTests {
             at: repositoryRoot.appendingPathComponent("Resources/en.lproj/Localizable.strings")
         )
 
-        #expect(chinese["community.help.entry"] == "配置有问题？扫码关注抖音、小红书，了解教程")
-        #expect(chinese["community.help.title"] == "配置有问题？")
-        #expect(chinese["community.help.intro"] == "扫码关注抖音或小红书，查看设置教程。")
-        #expect(chinese["community.help.douyin_title"] == "抖音 · 无线麦 SayAll App")
-        #expect(chinese["community.help.douyin_hint"] == "用抖音扫一扫")
-        #expect(chinese["community.help.xiaohongshu_title"] == "小红书 · 无线麦 SayAll App")
-        #expect(chinese["community.help.xiaohongshu_hint"] == "用小红书扫一扫")
-        #expect(chinese["community.help.douyin_title"]?.contains("SayAll.App") == false)
-        #expect(chinese["community.help.xiaohongshu_title"]?.contains("无线麦 App") == false)
-        #expect(english["community.help.entry"] ==
-            "Trouble with setup? Scan to follow Douyin or Xiaohongshu for tutorials")
-        #expect(english["community.help.title"] == "Trouble with setup?")
-        #expect(english["community.help.intro"] ==
-            "Scan to follow Douyin or Xiaohongshu and view setup tutorials.")
-        #expect(english["community.help.douyin_title"] == "Douyin · SayAll")
-        #expect(english["community.help.xiaohongshu_title"] == "Xiaohongshu · SayAll")
-        #expect(english["community.help.douyin_hint"] == "Scan with Douyin")
+        #expect(chinese["community.help.entry"] == "查看 FoxMic 使用说明")
+        #expect(english["community.help.entry"] == "Read the FoxMic guide")
     }
 
     @Test func permissionBluetoothAndOnboardingCopyMatchButtons() throws {
@@ -170,13 +149,13 @@ struct LocalizationTests {
         localization.select(.english)
         #expect(localization.language == .english)
         #expect(localization.locale.identifier == "en")
-        #expect(localization.localizedWebsiteURL.absoluteString == "https://sayall.app/en/")
+        #expect(localization.localizedWebsiteURL.absoluteString == "https://github.com/iFoxox/FoxMic")
         #expect(AppSettings(defaults: defaults).applicationLanguage == .english)
 
         localization.select(.simplifiedChinese)
         #expect(localization.language == .simplifiedChinese)
         #expect(localization.locale.identifier == "zh-Hans")
-        #expect(localization.localizedWebsiteURL.absoluteString == "https://sayall.app/")
+        #expect(localization.localizedWebsiteURL.absoluteString == "https://github.com/iFoxox/FoxMic")
         #expect(AppSettings(defaults: defaults).applicationLanguage == .simplifiedChinese)
     }
 
@@ -189,34 +168,12 @@ struct LocalizationTests {
             "https://apps.apple.com/app/sayall/id6797208067")
     }
 
-    @Test func readmesUseVersionIndependentMacDownloadEntries() throws {
-        let stableURL = "https://download.sayall.app/mac"
-        let previewURL = "https://github.com/HD838A/remote-mic-app/releases"
-        let expectations = [
-            ("README.md", "## 下载与安装", "- 最新正式版（Apple Silicon）：", "- 最新预览版（Apple Silicon / Intel）："),
-            ("README.en.md", "## Download and install", "- Latest stable release (Apple Silicon):", "- Latest pre-release (Apple Silicon / Intel):"),
-        ]
-
-        for (readmeName, sectionHeading, stablePrefix, previewPrefix) in expectations {
-            let readme = try String(
-                contentsOf: repositoryRoot.appendingPathComponent(readmeName),
-                encoding: .utf8
-            )
-            let sectionStart = try #require(readme.range(of: sectionHeading))
-            let remainingReadme = readme[sectionStart.upperBound...]
-            let sectionEnd = remainingReadme.range(of: "\n## ")?.lowerBound ?? readme.endIndex
-            let downloadSection = readme[sectionStart.lowerBound..<sectionEnd]
-            let stableEntry = try #require(
-                downloadSection.split(separator: "\n").first { $0.hasPrefix(stablePrefix) }
-            )
-            let previewEntry = try #require(
-                downloadSection.split(separator: "\n").first { $0.hasPrefix(previewPrefix) }
-            )
-
-            #expect(stableEntry.contains("](\(stableURL))"))
-            #expect(!stableEntry.contains("/releases/"))
-            #expect(previewEntry.contains("](\(previewURL))"))
-            #expect(!previewEntry.contains("/releases/tag/"))
+    @Test func readmesLinkToTheForkAndCreditTheOriginalProject() throws {
+        for name in ["README.md", "README.en.md"] {
+            let readme = try String(contentsOf: repositoryRoot.appendingPathComponent(name), encoding: .utf8)
+            #expect(readme.contains("](https://github.com/iFoxox/FoxMic/releases)"))
+            #expect(readme.contains("](https://github.com/HD838A/remote-mic-app)"))
+            #expect(!readme.contains("download.sayall.app"))
         }
     }
 
@@ -247,7 +204,7 @@ struct LocalizationTests {
         #expect(english["keyboard.key.right"] == "Right")
         #expect(english["keyboard.key.up"] == "Up")
         #expect(english["keyboard.key.down"] == "Down")
-        #expect(english["about.support.feedback"] == "Feedback")
+        #expect(english["about.support.feedback"] == "Project and downloads")
         #expect(english["onboarding.remote.first_pairing.wake"] == "Hold the TV button for about 2 seconds until the white light at the bottom starts flashing")
         #expect(english["onboarding.remote.first_pairing.pair"] == "Then hold Home + Menu together to enter Bluetooth pairing mode")
         #expect(english["onboarding.remote.button_waiting_detail"] == "Press the center OK button or an arrow button. Do not press the microphone/voice button")
@@ -272,7 +229,7 @@ struct LocalizationTests {
         #expect(english["remote.device.model.apple_siri_remote_a2540"] == "Apple Remote Lightning")
         #expect(english["siri_remote.activation.open_membership"] == "Unlock membership feature")
         #expect(english["remote.button.full.play_pause"] == "Play/Pause")
-        #expect(english["connection.web.title"] == "SayAll WeChat Mini Program")
+        #expect(english["connection.web.title"] == "FoxMic WeChat Mini Program")
         #expect(
             english["connection.web.help_short"]?.contains("WeChat") == true
         )
@@ -300,7 +257,7 @@ struct LocalizationTests {
                 #expect(localized["action.scroll_down"] == "向下滚动")
                 #expect(localized["action.page_up_half"] == "向上翻半页")
                 #expect(localized["action.page_down_half"] == "向下翻半页")
-                #expect(localized["about.support.feedback"] == "问题反馈")
+                #expect(localized["about.support.feedback"] == "项目与下载")
                 #expect(localized["onboarding.remote.first_pairing.wake"] == "长按 TV 键约 2 秒，直到遥控器底部白灯开始闪烁")
                 #expect(localized["onboarding.remote.first_pairing.pair"] == "同时长按 Home（主页）+ Menu（菜单）键，进入蓝牙配对模式")
                 #expect(localized["onboarding.remote.button_waiting_detail"] == "请短按圆盘中间的确定键或任意方向键，不要按麦克风/语音键")
@@ -310,7 +267,7 @@ struct LocalizationTests {
                 #expect(localized["remote.device.model.apple_siri_remote_a2854"] == "苹果遥控器 Type-C")
                 #expect(localized["remote.device.model.apple_siri_remote_a2540"] == "苹果遥控器 Lightning")
                 #expect(localized["siri_remote.activation.open_membership"] == "点击开通会员功能")
-                #expect(localized["connection.web.title"] == "无线麦 SayAll 微信小程序")
+                #expect(localized["connection.web.title"] == "狐麦微信小程序")
                 #expect(localized["connection.web.help_short"]?.contains("微信小程序") == false)
             }
             #expect(Set(localized.keys) == Set(english.keys))

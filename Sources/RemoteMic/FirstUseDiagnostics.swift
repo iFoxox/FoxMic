@@ -576,7 +576,7 @@ struct FirstUseDiagnosticSnapshot {
     var redactedText: String {
         let capabilities = context.capabilities
         var lines = [
-            "SayAll first-use diagnostics",
+            "FoxMic first-use diagnostics",
             "diagnostic_schema=3",
             "generated_at=\(Self.timestamp(generatedAt))",
             "app_version=\(appVersion)",

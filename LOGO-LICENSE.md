@@ -1,5 +1,7 @@
 # 无线麦 App Logo 许可
 
+> 以下是上游项目的原始许可，文件路径指上游版本。FoxMic 使用独立制作的狐狸图标。
+
 [English](LOGO-LICENSE.en.md)
 
 Copyright (C) 2026 HD838A. All rights reserved.

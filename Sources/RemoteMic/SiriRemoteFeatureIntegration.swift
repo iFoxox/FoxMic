@@ -188,6 +188,8 @@ final class SiriRemoteFeatureIntegration {
     static var nativeInputProductIDs: Set<Int> {
         #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
         return Set(SayAllSiriRemoteModel.allCases.map(\.productID))
+        #elseif LOCAL_SIRI_REMOTE
+        return Set(AppleSiriRemoteDeviceMatch.products.keys)
         #else
         return []
         #endif
@@ -219,6 +221,45 @@ final class SiriRemoteFeatureIntegration {
 
     #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
     private let feature: SayAllSiriRemoteFeature
+    #elseif LOCAL_SIRI_REMOTE
+    private let adapter: AppleSiriRemoteAdapter
+    private var audio: AppleRemoteAudioClient?
+    private var running = false
+    private var customMapping = false
+    private var devices = Set<RemoteHardwareDeviceIdentity>()
+
+    private static func identity(_ device: RemoteHardwareDeviceIdentity) -> SiriRemoteDeviceIdentity {
+        .init(adapterID: device.adapterID, instanceToken: device.instanceID)
+    }
+
+    static func localEvent(_ event: RemoteHardwareControlEvent) -> SiriRemoteControlEvent? {
+        guard let control = SiriRemoteControl(rawValue: event.controlID),
+              let phase = SiriRemoteControlPhase(rawValue: event.phase.rawValue) else { return nil }
+        return .init(device: identity(event.device), control: control, phase: phase,
+                     sequence: event.sequence, cancellationReason: event.cancellationReason?.rawValue)
+    }
+
+    private func updateAudio() {
+        guard running, devices.count == 1 else {
+            let old = audio
+            audio = nil
+            old?.stop()
+            if running { onStatus?(devices.isEmpty ? "waiting_for_remote" : "unavailable:multiple_remotes") }
+            return
+        }
+        guard audio == nil else { return }
+        let client = AppleRemoteAudioClient()
+        audio = client
+        client.onSamples = { [weak self, weak client] samples in
+            guard let self, let client, self.audio === client else { return }
+            self.onSamples?(samples)
+        }
+        client.onStatus = { [weak self, weak client] status in
+            guard let self, let client, self.audio === client else { return }
+            self.onStatus?(status)
+        }
+        client.start()
+    }
     #endif
 
     init(logger: @escaping (String) -> Void = { _ in }) {
@@ -296,24 +337,53 @@ final class SiriRemoteFeatureIntegration {
                 source: snapshot.source
             ))
         }
+        #elseif LOCAL_SIRI_REMOTE
+        adapter = AppleSiriRemoteAdapter(logger: logger)
+        adapter.onConnection = { [weak self] connection in
+            guard let self else { return }
+            if connection.isConnected { devices.insert(connection.device) }
+            else { devices.remove(connection.device) }
+            onConnection?(.init(device: Self.identity(connection.device), model: connection.model,
+                                fingerprint: connection.fingerprint, isConnected: connection.isConnected))
+            onDeclaredCapabilitiesChange?(devices.isEmpty ? [] : [.controlEdges, .voiceStream])
+            updateAudio()
+        }
+        adapter.onControlEvent = { [weak self] event in
+            guard let event = Self.localEvent(event) else { return }
+            self?.onControlEvent?(event)
+        }
         #endif
     }
 
     func start(userInitiated: Bool = false) {
         #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
         feature.start(userInitiated: userInitiated)
+        #elseif LOCAL_SIRI_REMOTE
+        if running && userInitiated { stop() }
+        running = true
+        adapter.start(customMappingEnabled: customMapping)
+        updateAudio()
         #endif
     }
 
     func restart(customMappingEnabled: Bool) {
         #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
         feature.restart(customMappingEnabled: customMappingEnabled)
+        #elseif LOCAL_SIRI_REMOTE
+        let changed = customMapping != customMappingEnabled
+        customMapping = customMappingEnabled
+        if running && changed { adapter.restart(customMappingEnabled: customMapping) }
         #endif
     }
 
     func stop() {
         #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
         feature.stop()
+        #elseif LOCAL_SIRI_REMOTE
+        running = false
+        adapter.stop(reason: .adapterStopped, suppressNextRelease: false)
+        devices.removeAll()
+        updateAudio()
         #endif
     }
 
@@ -321,6 +391,8 @@ final class SiriRemoteFeatureIntegration {
     func beginCapture() -> Bool {
         #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
         return feature.beginCapture()
+        #elseif LOCAL_SIRI_REMOTE
+        return audio?.beginCapture() ?? false
         #else
         return false
         #endif
@@ -330,6 +402,8 @@ final class SiriRemoteFeatureIntegration {
     func resumeCaptureIfStopping() -> Bool {
         #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
         return feature.resumeCaptureIfStopping()
+        #elseif LOCAL_SIRI_REMOTE
+        return audio?.resumeCaptureIfStopping() ?? false
         #else
         return false
         #endif
@@ -338,6 +412,9 @@ final class SiriRemoteFeatureIntegration {
     func stopCapture(completion: @escaping () -> Void) {
         #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
         feature.stopCapture(completion: completion)
+        #elseif LOCAL_SIRI_REMOTE
+        guard let audio else { completion(); return }
+        audio.stopCapture(completion: completion)
         #else
         completion()
         #endif

@@ -140,7 +140,7 @@ enum ActionFeedbackScreenshotRenderer {
             backing: .buffered,
             defer: false
         )
-        background.title = "SayAll — Action Feedback Preview"
+        background.title = "FoxMic — Action Feedback Preview"
         background.isReleasedWhenClosed = false
         background.contentView = NSHostingView(rootView: ZStack {
             Color(hex: 0xF2F2F4)
@@ -148,7 +148,7 @@ enum ActionFeedbackScreenshotRenderer {
                 Text("Action Feedback Preview")
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(Color(hex: 0x1D1D1F))
-                Text("SayAll")
+                Text("FoxMic")
                     .font(.system(size: 14))
                     .foregroundStyle(Color(hex: 0x6E6E73))
             }

@@ -34,7 +34,7 @@ enum AppleRemoteAudioCaptureMain {
               let port = UInt16(args[portIndex + 1]),
               let tokenIndex = args.firstIndex(of: "--token"), tokenIndex + 1 < args.count
         else {
-            fputs("usage: SayAllAppleRemoteAudioCapture --port 0 --token TOKEN\n", stderr)
+            fputs("usage: FoxMicAppleRemoteAudioCapture --port 0 --token TOKEN\n", stderr)
             exit(2)
         }
         let captureServer = CaptureServer(requestedPort: port, token: String(args[tokenIndex + 1]))
@@ -44,7 +44,7 @@ enum AppleRemoteAudioCaptureMain {
     }
 
     private static func runPacketLoggerProbe() {
-        let stateQueue = DispatchQueue(label: "SayAll.appleRemoteAudio.packetLoggerProbe")
+        let stateQueue = DispatchQueue(label: "FoxMic.appleRemoteAudio.packetLoggerProbe")
         let client = AppleRemotePacketLoggerClient(
             stateQueue: stateQueue,
             callbackQueue: .main,
@@ -96,7 +96,7 @@ enum AppleRemoteAudioCaptureMain {
     }
 
     private static func runPacketLoggerAudioProbe(duration: TimeInterval) {
-        let stateQueue = DispatchQueue(label: "SayAll.appleRemoteAudio.packetLoggerAudioProbe")
+        let stateQueue = DispatchQueue(label: "FoxMic.appleRemoteAudio.packetLoggerAudioProbe")
         audioProbeParser = AppleRemoteXPCVoiceParser()
         audioProbeDecoder = AppleRemoteOpusDecoder(sampleRate: 16_000)
         audioProbeStarted = false
@@ -200,7 +200,7 @@ AppleRemoteAudioCaptureMain.main()
 private final class CaptureServer {
     private let requestedPort: UInt16
     private let token: String
-    private let queue = DispatchQueue(label: "SayAll.appleRemoteAudio.capture")
+    private let queue = DispatchQueue(label: "FoxMic.appleRemoteAudio.capture")
     private var listener: NWListener?
     private var connection: NWConnection?
     private var commandBuffer = Data()
@@ -217,7 +217,11 @@ private final class CaptureServer {
 
     func start() {
         do {
-            let listener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: requestedPort) ?? .any)
+            let parameters = NWParameters.tcp
+            parameters.requiredLocalEndpoint = .hostPort(
+                host: "127.0.0.1", port: NWEndpoint.Port(rawValue: requestedPort) ?? .any
+            )
+            let listener = try NWListener(using: parameters)
             listener.stateUpdateHandler = { state in
                 if case .ready = state, let port = listener.port {
                     let line = Data("READY \(port.rawValue)\n".utf8)

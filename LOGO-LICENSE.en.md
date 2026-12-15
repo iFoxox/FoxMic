@@ -1,5 +1,7 @@
 # SayAll App Logo License
 
+> This is the original upstream license. Paths refer to the upstream assets. FoxMic uses a separately created fox icon.
+
 [简体中文](LOGO-LICENSE.md)
 
 Copyright (C) 2026 HD838A. All rights reserved.

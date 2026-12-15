@@ -5,8 +5,8 @@ umask 022
 ROOT="${0:A:h:h}"
 source "$ROOT/scripts/release-variant.sh"
 CONFIGURATION="${CONFIGURATION:-release}"
-APP_NAME="RemoteMic"
-DISPLAY_NAME="SayAll"
+APP_NAME="FoxMic"
+DISPLAY_NAME="$APP_NAME"
 OUTPUT_DIR="$RELEASE_OUTPUT_DIR"
 APP_DIR="$OUTPUT_DIR/$DISPLAY_NAME.app"
 SIGNING_IDENTITY="${CODE_SIGN_IDENTITY:--}"
@@ -581,7 +581,6 @@ DEFAULT_SCRATCH_PATH="/private/tmp/remote-mic-swiftpm/$VERSION-$BUILD/$RELEASE_V
 DEFAULT_CACHE_PATH="/private/tmp/remote-mic-swiftpm-cache/$VERSION-$BUILD/$RELEASE_VARIANT-$SCRATCH_FLAVOR"
 BUILD_SCRATCH_PATH="${REMOTE_MIC_BUILD_SCRATCH_PATH:-$DEFAULT_SCRATCH_PATH}"
 BUILD_CACHE_PATH="${REMOTE_MIC_BUILD_CACHE_PATH:-$DEFAULT_CACHE_PATH}"
-SPARKLE_FRAMEWORK="$BUILD_SCRATCH_PATH/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
 
 run_release_stage app-swift-build "$RELEASE_SWIFT_BUILD_TIMEOUT_SECONDS" \
   xcrun swift build \
@@ -603,6 +602,10 @@ MCP_HELPER_PATH="$BIN_DIR/SayAllMCP"
 if [[ "$SAYALL_PRIVATE_ARTIFACT_INCLUDED" != "true" ]]; then
   APPLE_REMOTE_AUDIO_HELPER_PATH="$BIN_DIR/AppleRemoteAudioCapture"
   APPLE_REMOTE_HCI_SERVICE_PATH="$BIN_DIR/AppleRemoteHCIService"
+fi
+LOCAL_SIRI_AUDIO=false
+if [[ "$SAYALL_PRIVATE_PLATFORM_MODE" == public && "$SAYALL_SIRI_REMOTE_INCLUDED" != true ]]; then
+  LOCAL_SIRI_AUDIO=true
 fi
 if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" && "$SAYALL_PRIVATE_ARTIFACT_INCLUDED" != "true" ]]; then
   SIRI_HCI_SCRATCH_PATH="$BUILD_SCRATCH_PATH/siri-hci-helper"
@@ -658,25 +661,26 @@ if [[ -e "$APP_DIR" ]]; then
   print "PREVIOUS APP MOVED TO TRASH: $TRASH_DESTINATION"
 fi
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Helpers" "$APP_DIR/Contents/Resources"
-test -d "$SPARKLE_FRAMEWORK"
 test -x "$MCP_HELPER_PATH"
 if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
   test -x "$APPLE_REMOTE_AUDIO_HELPER_PATH"
   test -x "$APPLE_REMOTE_HCI_SERVICE_PATH"
 fi
 ditto --norsrc --noextattr --noqtn --noacl \
-  "$BIN_PATH" "$APP_DIR/Contents/MacOS/$APP_NAME"
-strip -S -x "$APP_DIR/Contents/MacOS/$APP_NAME"
+  "$BIN_PATH" "$APP_DIR/Contents/MacOS/$DISPLAY_NAME"
+strip -S -x "$APP_DIR/Contents/MacOS/$DISPLAY_NAME"
 install_name_tool -add_rpath @executable_path/../Frameworks \
-  "$APP_DIR/Contents/MacOS/$APP_NAME"
+  "$APP_DIR/Contents/MacOS/$DISPLAY_NAME"
 ditto --norsrc --noextattr --noqtn --noacl \
-  "$MCP_HELPER_PATH" "$APP_DIR/Contents/Helpers/SayAllMCP"
-strip -S -x "$APP_DIR/Contents/Helpers/SayAllMCP"
-if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
+  "$MCP_HELPER_PATH" "$APP_DIR/Contents/Helpers/FoxMicMCP"
+strip -S -x "$APP_DIR/Contents/Helpers/FoxMicMCP"
+if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == true || "$LOCAL_SIRI_AUDIO" == true ]]; then
   ditto --norsrc --noextattr --noqtn --noacl \
-    "$APPLE_REMOTE_AUDIO_HELPER_PATH" "$APP_DIR/Contents/Helpers/SayAllAppleRemoteAudioCapture"
-  thin_helper_to_release_arch "$APP_DIR/Contents/Helpers/SayAllAppleRemoteAudioCapture"
-  strip -S -x "$APP_DIR/Contents/Helpers/SayAllAppleRemoteAudioCapture"
+    "$APPLE_REMOTE_AUDIO_HELPER_PATH" "$APP_DIR/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
+  thin_helper_to_release_arch "$APP_DIR/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
+  strip -S -x "$APP_DIR/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
+fi
+if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
   ditto --norsrc --noextattr --noqtn --noacl \
     "$APPLE_REMOTE_HCI_SERVICE_PATH" "$APP_DIR/Contents/Helpers/SayAllAppleRemoteHCIService"
   thin_helper_to_release_arch "$APP_DIR/Contents/Helpers/SayAllAppleRemoteHCIService"
@@ -698,6 +702,7 @@ if [[ "$SAYALL_CHROMECAST_INCLUDED" == "true" ]]; then
 fi
 ditto --norsrc --noextattr --noqtn --noacl \
   "$ROOT/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
+plutil -insert FoxMicLocalSiriAudio -bool "$LOCAL_SIRI_AUDIO" "$APP_DIR/Contents/Info.plist"
 # 构建来源：把实际构建树与基线写进产物，发布脚本会从 DMG/App 读回来核对。
 # 2026-11-05 的 284 就是「说明写 main、包里却是旧分支」，事后只能靠翻目录才发现。
 SOURCE_COMMIT="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || print unknown)"
@@ -781,8 +786,6 @@ plutil -insert SayAllChromecastIncluded -bool "$SAYALL_CHROMECAST_INCLUDED" \
 if [[ "$RELEASE_VARIANT" == "intel" ]]; then
   plutil -replace LSMinimumSystemVersion -string "$RELEASE_MIN_SYSTEM_VERSION" \
     "$APP_DIR/Contents/Info.plist"
-  plutil -replace SUFeedURL -string "$RELEASE_FEED_URL" \
-    "$APP_DIR/Contents/Info.plist"
 fi
 if [[ -n "${REMOTE_WEB_RELAY_URL:-}" ]]; then
   plutil -remove RemoteWebRelayURL "$APP_DIR/Contents/Info.plist" 2>/dev/null || true
@@ -815,7 +818,7 @@ if [[ "$REQUIRE_EARLY_ACCESS_CONFIGURATION" == "1" ]]; then
   fi
 fi
 mkdir -p "$APP_DIR/Contents/Frameworks"
-if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
+if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == true || "$LOCAL_SIRI_AUDIO" == true ]]; then
   OPUS_DYLIB=""
   # 与 build-apple-remote-opus.sh 的缓存布局保持一致；两处版本号必须同步，
   # 不一致时下面的候选列表只会找不到文件并提示运行构建脚本，不会静默用错版本。
@@ -846,23 +849,8 @@ if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
   fi
 fi
 ditto --norsrc --noextattr --noqtn --noacl \
-  "$SPARKLE_FRAMEWORK" "$APP_DIR/Contents/Frameworks/Sparkle.framework"
-if [[ "$RELEASE_VARIANT" == "intel" ]]; then
-  for sparkle_binary in \
-    "$APP_DIR/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle" \
-    "$APP_DIR/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate" \
-    "$APP_DIR/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app/Contents/MacOS/Updater" \
-    "$APP_DIR/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc/Contents/MacOS/Installer" \
-    "$APP_DIR/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc/Contents/MacOS/Downloader"; do
-    thin_binary="$sparkle_binary.thin"
-    /usr/bin/lipo "$sparkle_binary" -thin "$RELEASE_ARCH" -output "$thin_binary"
-    /bin/chmod 755 "$thin_binary"
-    /bin/mv "$thin_binary" "$sparkle_binary"
-  done
-fi
-ditto --norsrc --noextattr --noqtn --noacl \
   "$ROOT/LICENSE.md" "$APP_DIR/Contents/Resources/LICENSE.md"
-for document in README TECHNICAL TROUBLESHOOTING COPYRIGHT LOGO-LICENSE; do
+for document in README COPYRIGHT LOGO-LICENSE; do
   ditto --norsrc --noextattr --noqtn --noacl \
     "$ROOT/$document.en.md" "$APP_DIR/Contents/Resources/$document.md"
 done
@@ -878,26 +866,11 @@ ditto --norsrc --noextattr --noqtn --noacl \
   "$ROOT/Resources/RC003-remote-photo.png" \
   "$APP_DIR/Contents/Resources/RC003-remote-photo.png"
 ditto --norsrc --noextattr --noqtn --noacl \
-  "$ROOT/Resources/community-help-douyin-qr.png" \
-  "$APP_DIR/Contents/Resources/community-help-douyin-qr.png"
-ditto --norsrc --noextattr --noqtn --noacl \
-  "$ROOT/Resources/community-help-xiaohongshu-qr.png" \
-  "$APP_DIR/Contents/Resources/community-help-xiaohongshu-qr.png"
-ditto --norsrc --noextattr --noqtn --noacl \
   "$ROOT/Resources/Onboarding" \
   "$APP_DIR/Contents/Resources/Onboarding"
 ditto --norsrc --noextattr --noqtn --noacl \
   "$ROOT/Resources/$ICON_ICNS_RESOURCE" \
   "$APP_DIR/Contents/Resources/AppIcon.icns"
-for icon_resource in \
-  StatusIconTemplate.png \
-  StatusIconTemplate@2x.png \
-  StatusIconActiveTemplate.png \
-  StatusIconActiveTemplate@2x.png; do
-  ditto --norsrc --noextattr --noqtn --noacl \
-    "$ROOT/Resources/$icon_resource" \
-    "$APP_DIR/Contents/Resources/$icon_resource"
-done
 if [[ -d "$ROOT/Resources/AppIcons" ]]; then
   ditto --norsrc --noextattr --noqtn --noacl \
     "$ROOT/Resources/AppIcons" \
@@ -913,9 +886,11 @@ if (( ${#LOCALIZATION_DIRS} == 0 )); then
 fi
 for localization_dir in "${LOCALIZATION_DIRS[@]}"; do
   localization="${localization_dir:t}"
-  ditto --norsrc --noextattr --noqtn --noacl \
-    "$localization_dir" \
-    "$APP_DIR/Contents/Resources/$localization"
+  mkdir -p "$APP_DIR/Contents/Resources/$localization"
+  for resource in InfoPlist.strings Localizable.strings FirstInstallGuide.md Glossary.md OnboardingAIAssistantPrompt.txt; do
+    ditto --norsrc --noextattr --noqtn --noacl \
+      "$localization_dir/$resource" "$APP_DIR/Contents/Resources/$localization/$resource"
+  done
 done
 if [[ "$SAYALL_AI_INCLUDED" == "true" ]]; then
   SAYALL_AI_RESOURCE_BUNDLE="$BIN_DIR/SayAllAI_SayAllAI.bundle"
@@ -969,15 +944,20 @@ run_release_stage app-sanitize-paths 60 \
 /usr/bin/find "$APP_DIR" -type d -exec /bin/chmod 0755 {} +
 /usr/bin/find "$APP_DIR" -type f -perm -0100 -exec /bin/chmod 0755 {} +
 /usr/bin/find "$APP_DIR" -type f ! -perm -0100 -exec /bin/chmod 0644 {} +
-SPARKLE_VERSION_DIR="$APP_DIR/Contents/Frameworks/Sparkle.framework/Versions/B"
+if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
+  codesign --force --timestamp=none --sign "$SIGNING_IDENTITY" \
+    "$APP_DIR/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
+  codesign --force --timestamp=none --sign "$SIGNING_IDENTITY" \
+    "$APP_DIR/Contents/Frameworks/libopus.0.dylib"
+fi
 if [[ "$SIGNING_IDENTITY" != "-" ]]; then
-  run_release_stage app-codesign-installer-xpc "$RELEASE_CODESIGN_TIMEOUT_SECONDS" \
+  run_release_stage app-codesign-mcp-helper "$RELEASE_CODESIGN_TIMEOUT_SECONDS" \
     codesign \
       --force \
       --options runtime \
       --timestamp \
       --sign "$SIGNING_IDENTITY" \
-      "$APP_DIR/Contents/Helpers/SayAllMCP"
+      "$APP_DIR/Contents/Helpers/FoxMicMCP"
   if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
     codesign \
       --force \
@@ -985,7 +965,7 @@ if [[ "$SIGNING_IDENTITY" != "-" ]]; then
       --timestamp \
       --identifier "com.hd838a.RemoteMic.apple-remote-audio" \
       --sign "$SIGNING_IDENTITY" \
-      "$APP_DIR/Contents/Helpers/SayAllAppleRemoteAudioCapture"
+      "$APP_DIR/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
     codesign \
       --force \
       --options runtime \
@@ -1004,41 +984,6 @@ if [[ "$SIGNING_IDENTITY" != "-" ]]; then
       --sign "$SIGNING_IDENTITY" \
       "$APP_DIR/Contents/Frameworks/libopus.0.dylib"
   fi
-  codesign \
-    --force \
-    --options runtime \
-    --timestamp \
-    --sign "$SIGNING_IDENTITY" \
-    "$SPARKLE_VERSION_DIR/XPCServices/Installer.xpc"
-  run_release_stage app-codesign-downloader-xpc "$RELEASE_CODESIGN_TIMEOUT_SECONDS" \
-    codesign \
-    --force \
-    --options runtime \
-    --timestamp \
-    --preserve-metadata=entitlements \
-    --sign "$SIGNING_IDENTITY" \
-    "$SPARKLE_VERSION_DIR/XPCServices/Downloader.xpc"
-  run_release_stage app-codesign-autoupdate "$RELEASE_CODESIGN_TIMEOUT_SECONDS" \
-    codesign \
-    --force \
-    --options runtime \
-    --timestamp \
-    --sign "$SIGNING_IDENTITY" \
-    "$SPARKLE_VERSION_DIR/Autoupdate"
-  run_release_stage app-codesign-updater "$RELEASE_CODESIGN_TIMEOUT_SECONDS" \
-    codesign \
-    --force \
-    --options runtime \
-    --timestamp \
-    --sign "$SIGNING_IDENTITY" \
-    "$SPARKLE_VERSION_DIR/Updater.app"
-  run_release_stage app-codesign-sparkle-framework "$RELEASE_CODESIGN_TIMEOUT_SECONDS" \
-    codesign \
-    --force \
-    --options runtime \
-    --timestamp \
-    --sign "$SIGNING_IDENTITY" \
-    "$APP_DIR/Contents/Frameworks/Sparkle.framework"
   run_release_stage app-codesign-main "$RELEASE_CODESIGN_TIMEOUT_SECONDS" \
     codesign \
     --force \
@@ -1054,14 +999,14 @@ if [[ "$SIGNING_IDENTITY" == "-" ]]; then
     --force \
     --timestamp=none \
     --sign - \
-    "$APP_DIR/Contents/Helpers/SayAllMCP"
+    "$APP_DIR/Contents/Helpers/FoxMicMCP"
   if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
     codesign \
       --force \
       --timestamp=none \
       --identifier "com.hd838a.RemoteMic.apple-remote-audio" \
       --sign - \
-      "$APP_DIR/Contents/Helpers/SayAllAppleRemoteAudioCapture"
+      "$APP_DIR/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
     codesign \
       --force \
       --timestamp=none \
@@ -1078,32 +1023,6 @@ if [[ "$SIGNING_IDENTITY" == "-" ]]; then
       --sign - \
       "$APP_DIR/Contents/Frameworks/libopus.0.dylib"
   fi
-  codesign \
-    --force \
-    --timestamp=none \
-    --sign - \
-    "$SPARKLE_VERSION_DIR/XPCServices/Installer.xpc"
-  codesign \
-    --force \
-    --timestamp=none \
-    --preserve-metadata=entitlements \
-    --sign - \
-    "$SPARKLE_VERSION_DIR/XPCServices/Downloader.xpc"
-  codesign \
-    --force \
-    --timestamp=none \
-    --sign - \
-    "$SPARKLE_VERSION_DIR/Autoupdate"
-  codesign \
-    --force \
-    --timestamp=none \
-    --sign - \
-    "$SPARKLE_VERSION_DIR/Updater.app"
-  codesign \
-    --force \
-    --timestamp=none \
-    --sign - \
-    "$APP_DIR/Contents/Frameworks/Sparkle.framework"
   codesign \
     --force \
     --timestamp=none \
