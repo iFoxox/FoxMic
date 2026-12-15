@@ -4,6 +4,93 @@ import Testing
 
 @Suite("Onboarding 输入工具与控制来源配对")
 struct OnboardingVoicePairingPlanTests {
+    @Test func firstRunHasNoReturnDestination() throws {
+        let defaults = try #require(TestUserDefaults(suiteName: UUID().uuidString))
+        let settings = AppSettings(defaults: defaults)
+        settings.recordFirstUseEvent(.passed, step: .audio)
+        settings.restartOnboarding()
+        let resumed = AppSettings(defaults: defaults)
+        #expect(resumed.onboardingOrigin == nil)
+        #expect(resumed.cancelOnboardingRestart() == nil)
+        #expect(!resumed.isOnboardingComplete)
+    }
+
+    @Test func cancellingFromConnectionRestoresThePreviousSetupAcrossLaunches() throws {
+        let defaults = try #require(TestUserDefaults(suiteName: UUID().uuidString))
+        let settings = AppSettings(defaults: defaults)
+        settings.setOnboardingControlSource(.xiaomiRemote)
+        settings.setOnboardingXiaomiRemoteModel(.rc003)
+        settings.setOnboardingVoiceTool(.other)
+        settings.voiceKeyMode = .rightOption
+        settings.voiceFnTapModeEnabled = false
+        settings.selectedAudioDeviceUID = "original"
+        settings.outputVolumePercent = 125
+        settings.customMappingEnabled = false
+        settings.completeOnboarding()
+        let profile = settings.registerHIDRemote(fingerprint: "existing")
+        settings.selectRemoteProfile(profile)
+        settings.restartOnboarding(from: .connection)
+        #expect(settings.onboardingOrigin == .connection)
+        let second = settings.registerHIDRemote(fingerprint: "temporary")
+        #expect(second != profile)
+        settings.selectRemoteProfile(second)
+        settings.setOnboardingStep(.voiceTest)
+        settings.setOnboardingControlSource(.siriRemote)
+        settings.setOnboardingVoiceTool(.typeless)
+        settings.selectedAudioDeviceUID = "trial"
+        settings.outputVolumePercent = 400
+        settings.customMappingEnabled = true
+        let plan = try #require(OnboardingVoicePairingPlan.resolve(
+            tool: .typeless, controlSource: .xiaomiRemote
+        ))
+        settings.beginOnboardingVoiceTrial(plan)
+        settings.verifyOnboardingVoiceBinding()
+        let resumed = AppSettings(defaults: defaults)
+        #expect(resumed.cancelOnboardingRestart() == .connection)
+        #expect(resumed.cancelOnboardingRestart() == nil)
+        let restored = AppSettings(defaults: defaults)
+        #expect(restored.isOnboardingComplete)
+        #expect(restored.onboardingStep == .complete)
+        #expect(restored.onboardingOrigin == nil)
+        #expect(restored.onboardingControlSource == .xiaomiRemote)
+        #expect(restored.onboardingXiaomiRemoteModel == .rc003)
+        #expect(restored.onboardingVoiceTool == .other)
+        #expect(restored.voiceKeyMode == .rightOption)
+        #expect(!restored.voiceFnTapModeEnabled)
+        #expect(restored.verifiedVoiceToolBinding == nil)
+        #expect(restored.selectedAudioDeviceUID == "original")
+        #expect(restored.outputVolumePercent == 125)
+        #expect(!restored.customMappingEnabled)
+        #expect(restored.selectedRemoteProfileID == profile)
+        #expect(restored.firstUseEvents.filter { $0.kind == .completed }.count == 1)
+    }
+
+    @Test func restartReturnsToSettingsAndSuccessfulCompletionClearsReturnState() throws {
+        let defaults = try #require(TestUserDefaults(suiteName: UUID().uuidString))
+        let settings = AppSettings(defaults: defaults)
+        settings.completeOnboarding()
+        settings.restartOnboarding(from: .settings)
+        #expect(settings.cancelOnboardingRestart() == .settings)
+        settings.restartOnboarding(from: .connection)
+        settings.setOnboardingVoiceTool(.typeless)
+        settings.completeOnboarding()
+        #expect(settings.cancelOnboardingRestart() == nil)
+        #expect(defaults.data(forKey: "onboarding.restart") == nil)
+        #expect(settings.onboardingVoiceTool == .typeless)
+    }
+
+    @Test func legacyRestartCanReturnWithoutCompletingSetupAgain() throws {
+        let defaults = try #require(TestUserDefaults(suiteName: UUID().uuidString))
+        let settings = AppSettings(defaults: defaults)
+        settings.completeOnboarding()
+        defaults.set(0, forKey: "onboarding.completedVersion")
+        defaults.set("welcome", forKey: "onboarding.step")
+        let resumed = AppSettings(defaults: defaults)
+        #expect(resumed.onboardingOrigin == .connection)
+        #expect(resumed.cancelOnboardingRestart() == .connection)
+        #expect(resumed.isOnboardingComplete)
+    }
+
     @Test func selectedRemotePhotoFollowsTheControlSource() {
         #expect(
             OnboardingRemotePhotoKind.resolve(

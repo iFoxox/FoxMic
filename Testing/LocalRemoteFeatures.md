@@ -19,10 +19,29 @@ SAYALL_OPUS_LIBRARY="$PWD/dist/FoxMic.app/Contents/Frameworks/libopus.0.dylib" \
 swift test --disable-keychain --filter 'LocalRemoteFeaturesTests|ButtonBindingConfigurationTests|AppleSiriRemoteAdapterTests|AppleRemoteAudioTests|SiriRemoteActivationTests|AppleRemotePacketLoggerLifecycleTests'
 ```
 
+## 设备连接与 3D 预览
+
+1. 打开「设备连接」记下所选设备和输出。依次预览 RC003、RC001、A2540 和 A2854。拖动查看正反面，双击复位，检查两代苹果遥控器的接口视角。关闭预览后核对所选设备和输出未改变。
+2. 本机麦克风测试应只在明确操作后启动。点击结束、松开测试空格键、切换页面、切出窗口或超时后，确认采集停止。没有授权时检查提示。不要用本机输入测试代替遥控器实机收音验证。
+3. 检查「添加设备」内的返回和 Esc。回到原页后确认原有设备和映射不变。切换浅色和深色，检查按键图、连接状态、统计趋势和回眸搜索。
+
+### 3D 模型参考
+
+下表为长、宽、厚的标称值，单位为毫米。按键位置按正面照片估算。模型用于识别设备，背面细节与材料反光为示意。
+
+| 型号 | 尺寸 | 核对要点 |
+| --- | --- | --- |
+| [RC003](https://www.mi.com/xiaomi-bluetooth-remote-2-pro) | 138 × 35 × 8.9 | 银色电源和语音键，USB-C，无可拆电池盖 |
+| [RC001](https://sobachka.kg/shop/televizory-i-monitory/televizory/pult-upravleniya-xiaomi-bluetooth-remote-2-rc001-ms/) | 146.5 × 37 × 14.3 | 黑色键帽，橙色电源标识，[两节 7 号电池](https://www.eet-china.com/mp/a538721.html) |
+| [A2540](https://support.apple.com/en-ie/111919) | 136 × 35 × 9.25 | 四点触控环，右侧 Siri 键，Lightning |
+| [A2854](https://support.apple.com/en-sg/111844) | 136 × 35 × 9.25 | 参照[苹果对比图](https://support.apple.com/en-us/103233)核对底部 USB-C |
+
+运行 FoxRemoteModelTests 时可以把环境变量 `FOXMIC_MODEL_PREVIEW_DIR` 指向已有的空目录，导出四款遥控器的对比图及各自的五个视角。
+
 ## 常用语
 
 1. 在「按键」开启自定义按键，选择一个按键和手势，进入「常用语」并绑定「打开常用语」。建议使用五向键以外的按键。
-2. 进入「调整常用语」，先选圆盘位置，再选已有常用语。也可新增、修改、删除、拖动排序。保存后重开，检查文字和分配。示例面板只预览。
+2. 打开「常用语」，通过卡片左下角菜单绑定或取消绑定。检查搜索、已绑定筛选、新增、修改、删除、上移和下移。保存后重开，检查文字和分配。预览面板不插入文字。
 3. 将光标放在文本编辑的普通输入框里，触发面板后按一次方向键或 OK。应只插入一次，不发送回车，不改变剪贴板。返回键取消。长按后松开不触发原映射。
 4. 切换到另一个 App、开启安全输入或撤销辅助功能权限后再次尝试，应拒绝插入。仅支持对 macOS 辅助功能公开可写选区的编辑器，当前选区会被替换。
 
@@ -34,7 +53,7 @@ swift test --disable-keychain --filter 'LocalRemoteFeaturesTests|ButtonBindingCo
 
 ## Siri Remote 真机清单（待验证）
 
-1. 用蓝牙连接一只 Lightning A2540 或 USB-C A2854，在「连接与语音」开启本地 Siri Remote。按系统提示允许输入监控、辅助功能和蓝牙。确认设备型号正确，多只同时连接应暂停音频。
+1. 用蓝牙连接一只 Lightning A2540 或 USB-C A2854，在「设备连接」的「设备与音频详情」开启本地 Siri Remote。按系统提示允许输入监控、辅助功能和蓝牙。确认设备型号正确，多只同时连接应暂停音频。
 2. 本地包内置普通音频辅助进程和 Opus 库，不安装官方特权服务。音频依赖 macOS 蓝牙诊断接口，系统版本、诊断配置和管理员授权可能影响可用性。若提示缺少描述文件，参阅 [Apple 的 Bluetooth for macOS 说明](https://developer.apple.com/feedback-assistant/profiles-and-logs/?name=Bluetooth+Logging+Profile)。诊断可能涉及其他蓝牙流量，测试结束后关闭本地遥控器并移除不再需要的诊断配置。拒绝授权时应显示失败且允许重试。
 3. 选择已安装的虚拟音频设备，例如 MiRemoteV 2ch，并让目标语音输入工具使用同一设备。本地 App 包不替用户安装驱动或更改系统默认音频设备。
 4. 按住 Siri 键说话，核对非零输入电平、首字和尾字。松键应停止；快速再次按下、断开重连后再试，确认会话不串音。未准备好时不得触发空听写。实际收音和上屏结果以这一轮实机测试为准。

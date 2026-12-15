@@ -103,6 +103,12 @@ enum OnboardingScreenshotRenderer {
 
         let settings = AppSettings(defaults: defaults)
         settings.applicationLanguage = screenshotLanguage.appLanguage
+        if let origin = ProcessInfo.processInfo.environment[
+            "REMOTE_MIC_ONBOARDING_SCREENSHOT_ORIGIN"
+        ].flatMap(OnboardingOrigin.init(rawValue:)) {
+            settings.completeOnboarding()
+            settings.restartOnboarding(from: origin)
+        }
         let requestedVoiceTool = ProcessInfo.processInfo.environment[
             "REMOTE_MIC_ONBOARDING_SCREENSHOT_VOICE_TOOL"
         ].flatMap(OnboardingVoiceTool.init(rawValue:))

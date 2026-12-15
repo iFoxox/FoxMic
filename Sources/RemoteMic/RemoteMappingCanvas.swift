@@ -157,301 +157,112 @@ struct RemoteMappingCanvas: View {
             ? RemoteMappingLayout.siriPlacements : RemoteMappingLayout.buttonPlacements
     }
 
+    @State private var trigger: ButtonTrigger? = .singleClick
+    @State private var hover: RemoteButton?
+    @State private var voiceHover = false
+
+    private func edit(_ button: RemoteButton) {
+        guard !reservedButtons.contains(button) else { return }
+        selectedButton = button
+        if let trigger { onEdit(button, trigger) } else { onEditHold(button) }
+    }
+
     var body: some View {
-        GeometryReader { geometry in
-            let metrics = Metrics(width: geometry.size.width)
+        HStack(spacing: 18) {
             ZStack {
-                MappingRemotePhoto(model: remoteModel)
-                    .frame(
-                        width: RemoteMappingLayout.remoteSize.width,
-                        height: RemoteMappingLayout.remoteSize.height
-                    )
-                    .position(x: metrics.remoteCenterX, y: RemoteMappingLayout.canvasHeight / 2)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                connectionLines(metrics: metrics)
-
-                ForEach(placements) { placement in
-                    mappingCard(placement.button)
-                        .frame(width: metrics.cardWidth, height: metrics.cardHeight)
-                        .position(
-                            x: metrics.cardCenterX(for: placement.side),
-                            y: RemoteMappingLayout.canvasHeight * placement.targetY
-                        )
+                Canvas { context, size in
+                    for x in stride(from: 7.0, to: size.width, by: 14) {
+                        for y in stride(from: 7.0, to: size.height, by: 14) {
+                            context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.6, height: 1.6)),
+                                         with: .color(.secondary.opacity(0.22)))
+                        }
+                    }
                 }
-
-                voiceCard
-                    .frame(width: metrics.cardWidth, height: metrics.cardHeight)
-                    .position(
-                        x: metrics.cardCenterX(for: .right),
-                        y: RemoteMappingLayout.canvasHeight * RemoteMappingLayout.voiceTargetY
-                    )
+                VStack(spacing: 8) {
+                    handset
+                    Text("fox.touch").font(.caption).foregroundStyle(.secondary)
+                }
             }
+            .frame(width: 269)
+            .background(FoxStyle.secondary, in: RoundedRectangle(cornerRadius: 17))
+            .clipShape(RoundedRectangle(cornerRadius: 17))
+
+            VStack(spacing: 4) {
+                Picker("", selection: $trigger) {
+                    ForEach(ButtonTrigger.allCases) { Text($0.displayName(using: localization)).tag(Optional($0)) }
+                    Text("fox.hold").tag(nil as ButtonTrigger?)
+                }.labelsHidden().pickerStyle(.segmented).padding(.bottom, 6)
+                Button(action: onVoiceSettings) {
+                    HStack {
+                        Image(systemName: "mic.fill").frame(width: 22).foregroundStyle(FoxStyle.accent)
+                        Text("button_mapping.voice_button.title").fontWeight(.medium)
+                        Spacer()
+                        Text("button_mapping.voice_button.fixed").foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }.padding(.horizontal, 10).frame(height: 34)
+                        .background(voiceActive || voiceHover ? FoxStyle.orange.opacity(0.13) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 9)).contentShape(Rectangle())
+                }.buttonStyle(.plain).onHover { voiceHover = $0 }
+                Divider()
+                ForEach(placements) { row($0.button) }
+            }.foxPanel(14)
         }
         .frame(height: RemoteMappingLayout.canvasHeight)
     }
 
-    private func connectionLines(metrics: Metrics) -> some View {
-        Canvas { context, _ in
-            for placement in placements {
-                drawConnection(
-                    context: &context,
-                    start: metrics.remotePoint(for: placement.anchor),
-                    end: metrics.cardEdgePoint(side: placement.side, targetY: placement.targetY),
-                    side: placement.side,
-                    selected: selectedButton == placement.button,
-                    showsAnchor: activeButtons.contains(placement.button)
-                )
-            }
-            drawConnection(
-                context: &context,
-                start: metrics.remotePoint(for: remoteModel?.isAppleSiriRemote == true
-                    ? RemoteMappingLayout.siriVoiceAnchor : RemoteMappingLayout.voiceAnchor),
-                end: metrics.cardEdgePoint(side: .right, targetY: RemoteMappingLayout.voiceTargetY),
-                side: .right,
-                selected: voiceActive,
-                showsAnchor: voiceActive
-            )
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func drawConnection(
-        context: inout GraphicsContext,
-        start: CGPoint,
-        end: CGPoint,
-        side: RemoteMappingSide,
-        selected: Bool,
-        showsAnchor: Bool
-    ) {
-        let arrowTip = RemoteMappingLayout.arrowTip(cardEdge: end, side: side)
-        let controls = RemoteMappingLayout.connectionControlPoints(
-            start: start,
-            end: arrowTip,
-            side: side
-        )
-        var path = Path()
-        path.move(to: start)
-        path.addCurve(to: arrowTip, control1: controls.start, control2: controls.end)
-
-        let color = selected ? Color.accentColor : Color.secondary.opacity(0.42)
-        context.stroke(
-            path,
-            with: .color(color),
-            style: StrokeStyle(
-                lineWidth: selected ? 1.6 : 1.0,
-                lineCap: .round,
-                lineJoin: .round
-            )
-        )
-        if showsAnchor {
-            context.fill(
-                Path(ellipseIn: CGRect(x: start.x - 4, y: start.y - 4, width: 8, height: 8)),
-                with: .color(Color.orange)
-            )
-        }
-
-        let direction: CGFloat = side == .left ? -1 : 1
-        var arrow = Path()
-        arrow.move(to: arrowTip)
-        arrow.addLine(to: CGPoint(x: arrowTip.x - direction * 6, y: arrowTip.y - 4))
-        arrow.addLine(to: CGPoint(x: arrowTip.x - direction * 6, y: arrowTip.y + 4))
-        arrow.closeSubpath()
-        context.fill(arrow, with: .color(color))
-    }
-
-    /// 卡片正文是紧凑形态，完整形态只在悬停时出现。
-    private func actionHelp(button: RemoteButton, trigger: ButtonTrigger) -> String {
-        let prefix =
-            "\(button.displayName(using: localization)) · \(trigger.displayName(using: localization))"
-        guard let detail = actionDetail?(button, trigger), !detail.isEmpty else { return prefix }
-        return "\(prefix) — \(detail)"
-    }
-
-    private func mappingCard(_ button: RemoteButton) -> some View {
-        let selected = selectedButton == button
-        let active = activeButtons.contains(button)
-        let reserved = reservedButtons.contains(button)
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Image(systemName: button.systemImage)
-                    .frame(width: 14)
-                Text(button.displayName(using: localization))
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Button {
-                    selectedButton = button
-                    onEditHold(button)
-                } label: {
-                    Text(holdSummary(button))
-                        .font(.system(
-                            size: RemoteMappingCardChrome.HoldChip.fontSize,
-                            weight: RemoteMappingCardChrome.HoldChip.fontWeight
-                        ))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.horizontal, RemoteMappingCardChrome.HoldChip.horizontalPadding)
-                        .padding(.vertical, RemoteMappingCardChrome.HoldChip.verticalPadding)
-                        .background(
-                            RemoteMappingCardChrome.HoldChip.background,
-                            in: RoundedRectangle(
-                                cornerRadius: RemoteMappingCardChrome.HoldChip.cornerRadius
-                            )
-                        )
+    private var handset: some View {
+        let size = RemoteMappingLayout.remoteSize
+        let voice = remoteModel?.isAppleSiriRemote == true
+            ? RemoteMappingLayout.siriVoiceAnchor : RemoteMappingLayout.voiceAnchor
+        return ZStack {
+            MappingRemotePhoto(model: remoteModel).frame(width: size.width, height: size.height).clipped()
+            ForEach(placements) { placement in
+                let key = placement.button
+                Button { edit(key) } label: {
+                    ring(activeButtons.contains(key), selectedButton == key || hover == key)
                 }
-                .buttonStyle(.plain)
-                .help("\(button.displayName(using: localization)) · \(holdSummary(button))")
+                .buttonStyle(.plain).onHover { hover = $0 ? key : nil }
+                .accessibilityLabel(Text(key.displayName(using: localization)))
+                .disabled(reservedButtons.contains(key))
+                .position(x: size.width * placement.anchor.x, y: size.height * placement.anchor.y)
             }
-
-            HStack(spacing: 4) {
-                ForEach(ButtonTrigger.allCases) { trigger in
-                    let source = actionSource?(button, trigger)
-                    Button {
-                        selectedButton = button
-                        onEdit(button, trigger)
-                    } label: {
-                        VStack(spacing: 1) {
-                            Text(trigger.displayName(using: localization))
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.secondary)
-                            HStack(spacing: 2) {
-                                if source == .inherited {
-                                    Image(systemName: "link")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                        .accessibilityLabel(
-                                            Text(localization.text("button_mapping.binding.inherited"))
-                                        )
-                                } else if source == .unavailable {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(.orange)
-                                        .accessibilityLabel(
-                                            Text(localization.text("button_mapping.binding.unavailable_short"))
-                                        )
-                                }
-                                Text(actionSummary(button, trigger))
-                                    .font(.system(
-                                        size: 12,
-                                        weight: trigger == .singleClick ? .semibold : .regular
-                                    ))
-                                    .foregroundStyle(
-                                        actionConfigured?(button, trigger) == true
-                                            ? Color.accentColor
-                                            : Color.secondary
-                                    )
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .help(actionHelp(button: button, trigger: trigger))
-                }
-            }
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture { selectedButton = button }
-        .background(
-            active
-                ? Color.orange.opacity(0.12)
-                : selected
-                    ? Color.accentColor.opacity(0.10)
-                    : Color.primary.opacity(0.035),
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(
-                    active
-                        ? Color.orange.opacity(0.65)
-                        : selected
-                            ? Color.accentColor.opacity(0.45)
-                            : Color.secondary.opacity(0.15)
-                )
-        }
-        .opacity(reserved ? 0.5 : 1)
-        .allowsHitTesting(!reserved)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(button.displayName(using: localization)))
+            Button(action: onVoiceSettings) { ring(voiceActive, voiceHover) }
+                .buttonStyle(.plain).onHover { voiceHover = $0 }.accessibilityLabel(Text("button_mapping.voice_button.title"))
+                .position(x: size.width * voice.x, y: size.height * voice.y)
+        }.frame(width: size.width, height: size.height)
     }
 
-    private var voiceCard: some View {
-        Button(action: onVoiceSettings) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Image(systemName: "mic.fill")
-                        .frame(width: 14)
-                    Text("button_mapping.voice_button.title")
-                        .font(.system(size: 13, weight: .semibold))
-                    Spacer(minLength: 0)
-                    Text("button_mapping.voice_button.fixed")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(voiceActive ? Color.orange : Color.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            (voiceActive ? Color.orange : Color.secondary).opacity(0.12),
-                            in: Capsule()
-                        )
-                }
-                Text("button_mapping.voice_button.detail")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .background(
-                voiceActive ? Color.orange.opacity(0.12) : Color.primary.opacity(0.035),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(voiceActive ? Color.orange.opacity(0.65) : Color.secondary.opacity(0.15))
-            }
-            .accessibilityElement(children: .combine)
-        }
-        .buttonStyle(.plain)
+    private func ring(_ active: Bool, _ selected: Bool) -> some View {
+        Circle().fill(FoxStyle.orange.opacity(active ? 0.5 : selected ? 0.18 : 0))
+            .overlay(Circle().stroke(FoxStyle.orange, lineWidth: active || selected ? 3 : 0))
+            .frame(width: 35, height: 35).contentShape(Circle())
     }
 
-    private struct Metrics {
-        let width: CGFloat
-        let cardWidth: CGFloat
-        let cardHeight: CGFloat = 72
-
-        init(width: CGFloat) {
-            self.width = width
-            cardWidth = RemoteMappingLayout.cardWidth(for: width)
-        }
-
-        var remoteCenterX: CGFloat { width / 2 }
-
-        func cardCenterX(for side: RemoteMappingSide) -> CGFloat {
-            side == .left ? cardWidth / 2 : width - cardWidth / 2
-        }
-
-        func cardEdgePoint(side: RemoteMappingSide, targetY: CGFloat) -> CGPoint {
-            RemoteMappingLayout.cardEdgePoint(
-                side: side,
-                targetY: targetY,
-                canvasWidth: width,
-                cardWidth: cardWidth
-            )
-        }
-
-        func remotePoint(for anchor: UnitPoint) -> CGPoint {
-            RemoteMappingLayout.remotePoint(
-                for: anchor,
-                canvasWidth: width
-            )
-        }
+    private func row(_ key: RemoteButton) -> some View {
+        let active = activeButtons.contains(key)
+        let highlight = selectedButton == key || hover == key
+        let source = trigger.flatMap { actionSource?(key, $0) }
+        let summary = trigger.map { actionSummary(key, $0) } ?? holdSummary(key)
+        let configured = trigger.flatMap { actionConfigured?(key, $0) } ?? false
+        return Button { edit(key) } label: {
+            HStack(spacing: 9) {
+                Image(systemName: key.systemImage).frame(width: 22)
+                Text(key.displayName(using: localization)).fontWeight(.medium)
+                Spacer(minLength: 4)
+                if source == .inherited { Image(systemName: "link").help("button_mapping.binding.inherited") }
+                if source == .unavailable {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        .help("button_mapping.binding.unavailable_short")
+                }
+                Text(summary).foregroundStyle(configured ? FoxStyle.accent : Color.secondary)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            }.lineLimit(1).padding(.horizontal, 10).frame(height: 34)
+                .background(FoxStyle.orange.opacity(active ? 0.29 : highlight ? 0.11 : 0),
+                            in: RoundedRectangle(cornerRadius: 9))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(reservedButtons.contains(key))
+            .onHover { hover = $0 ? key : nil }
+            .help(trigger.flatMap { actionDetail?(key, $0) } ?? summary)
     }
 }
 

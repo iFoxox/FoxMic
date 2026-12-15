@@ -878,6 +878,7 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         qos: .utility
     )
     private let audioOutput = VirtualAudioOutput()
+    func consumeDisplayPeak() -> Float { audioOutput.consumeDisplayPeak() }
     private let diagnosticLogUploader: DiagnosticLogUploader
     private let externalActionSender: (
         ButtonAction,
@@ -4639,6 +4640,46 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
     func endSiriRemoteOnboardingTrialIfNeeded() {
         guard settings.onboardingSiriRemoteInitiallyEnabled == false else { return }
         setSiriRemoteEnabled(false)
+    }
+
+    func cancelOnboardingRestart(phoneWasEnabled: Bool, webWasEnabled: Bool) -> OnboardingOrigin? {
+        guard settings.onboardingOrigin != nil, activeVoiceSource == nil else { return nil }
+        let step = settings.onboardingStep
+        let audioUID = settings.selectedAudioDeviceUID
+        let volume = settings.outputVolumePercent
+        let profileID = settings.selectedRemoteProfileID
+        let mappingEnabled = settings.customMappingEnabled
+        #if SAYALL_CHROMECAST_ENABLED
+        let chromecastMode = settings.chromecastVoiceMode
+        #endif
+        let voiceKey = settings.voiceKeyMode
+        let fnTap = settings.voiceFnTapModeEnabled
+        if !phoneWasEnabled { disablePhoneRemoteConnection() }
+        if !webWasEnabled, webRemoteState != .disabled { disableWebRemoteConnection() }
+        if settings.siriRemoteEnabled { endSiriRemoteOnboardingTrialIfNeeded() }
+        guard let origin = settings.cancelOnboardingRestart() else { return nil }
+        startIfNeeded()
+        if audioUID != settings.selectedAudioDeviceUID {
+            applyAudioSettings(reason: "onboarding_cancelled")
+        }
+        if volume != settings.outputVolumePercent { updateOutputVolumePercent(settings.outputVolumePercent) }
+        if profileID != settings.selectedRemoteProfileID {
+            refreshAppleRemoteHIDStatus()
+            refreshBluetoothPresentation()
+        }
+        if voiceKey != settings.voiceKeyMode || fnTap != settings.voiceFnTapModeEnabled ||
+            mappingEnabled != settings.customMappingEnabled || profileID != settings.selectedRemoteProfileID {
+            applyHIDSettings(allowVoiceKeyModeFallback: false)
+        }
+        #if SAYALL_CHROMECAST_ENABLED
+        if chromecastMode != settings.chromecastVoiceMode || mappingEnabled != settings.customMappingEnabled {
+            applyChromecastSettings()
+        }
+        #endif
+        AppLogger.shared.write(
+            "ONBOARDING NAVIGATION from=\(step.rawValue) to=\(origin.rawValue) reason=cancel_restart"
+        )
+        return origin
     }
 
     func completeOnboarding() {

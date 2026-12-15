@@ -64,7 +64,7 @@ final class MacroFeatureIntegration: ObservableObject {
 #if canImport(SayAllButtonProfiles)
     private let buttonProfilesFeature: SayAllButtonProfilesFeature
 #else
-    private var localProfiles = LocalMappingProfiles(defaults: .standard)
+    private(set) var localProfiles = LocalMappingProfiles(defaults: .standard)
     private weak var localSettings: AppSettings?
     private var localTitle = ""
 #endif

@@ -10,6 +10,12 @@
 - **键位方案**　为不同 App 保存多套映射，可手动选择或跟随前台 App 切换。
 - **Siri Remote**　已接入第二代 Lightning（A2540）和第三代 USB-C（A2854）的本地语音路径。实机收音待验证。
 
+## FoxMic 1.0.0
+
+打开「设备连接」即可查看当前遥控器、音量、语音快捷键和键位方案。拖动遥控器旋转，双击复位。「3D 预览」可分别查看小米 RC001、RC003 和苹果 A2540、A2854 的示意模型。RC003 及两款苹果遥控器都可以点「查看接口」放大底部。预览不会发起配对或切换设备。
+
+「开始测试」使用 Mac 选择的音频输入，仅显示本机电平，最多持续 30 秒。要检查遥控器收音，请连接实机并按住遥控器的语音键。更多连接选项在「设备与音频详情」。
+
 ## 本机构建
 
 在 Apple Silicon Mac 上使用 macOS 14 或更高版本、Swift 6.2 工具链。首次构建需联网获取 Opus。
@@ -23,6 +29,12 @@ codesign --verify --deep --strict dist/FoxMic.app
 打开 `dist/FoxMic.app`，按引导配对遥控器并配置权限。语音输入需要虚拟音频设备和语音输入工具。可使用已安装的 MiRemoteV 2ch 或 BlackHole 2ch。此构建不会安装驱动。
 
 Siri Remote 收音依赖 macOS 蓝牙诊断接口，可能需要 Apple 的诊断描述文件和管理员授权。诊断可能包含其他蓝牙通信，请仅在需要时启用。详见[测试清单](Testing/LocalRemoteFeatures.md)。
+
+### 连接与配置检查
+
+首次设置向导会按所选控制方式提示所需权限，包括蓝牙、输入监控和辅助功能。系统蓝牙显示已连接不等于狐麦已经连接，请在「设备连接」中确认设备状态。
+
+如果使用[命令行配置助手](Resources/zh-Hans.lproj/OnboardingAIAssistantPrompt.txt)，先在狐麦中连接设备，完全退出后再使用 `--agent-configure --auto --json`。遇到 `not_found / connected_remote` 时请回到应用内确认连接，不要检查蓝牙地址、HCI、系统权限数据库或系统服务。
 
 ## 更新与数据
 

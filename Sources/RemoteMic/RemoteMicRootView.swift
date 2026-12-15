@@ -59,7 +59,9 @@ struct RemoteMicRootView: View {
                     initialSection: initialSettingsSection
                 )
             } else {
-                OnboardingView(model: model)
+                OnboardingView(model: model, onReturn: { origin in
+                    settingsNavigation.request(section: origin == .connection ? .connection : .about)
+                })
             }
         }
         // 窗口根挂一次：气泡覆盖整个窗口，`noticeAnchor` 上报的坐标也在这套坐标系里换算。

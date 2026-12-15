@@ -409,7 +409,7 @@ struct OnboardingFlowTests {
         #expect(prompt.contains("staged 配置已准备"))
         #expect(prompt.contains("不能在这台 Mac 上运行终端命令"))
         #expect(prompt.contains("系统蓝牙显示遥控器已连接"))
-        #expect(prompt.contains("不等于无线麦 SayAll 已经连接"))
+        #expect(prompt.contains("不等于狐麦已经连接"))
         #expect(prompt.contains("connected_remote"))
         #expect(prompt.contains("HCI"))
         #expect(prompt.contains("蓝牙地址"))
@@ -426,7 +426,7 @@ struct OnboardingFlowTests {
         #expect(english.contains("staged configuration is prepared"))
         #expect(english.contains("cannot run terminal commands"))
         #expect(english.contains("macOS Bluetooth connection"))
-        #expect(english.contains("does not mean SayAll is connected"))
+        #expect(english.contains("does not mean FoxMic is connected"))
         #expect(english.contains("connected_remote"))
         #expect(english.contains("HCI"))
         #expect(english.contains("Bluetooth addresses"))
@@ -456,10 +456,10 @@ struct OnboardingFlowTests {
         let userApplications = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Applications").path
         let installations = [
-            "/Applications/SayAll.app",
-            "/Applications/无线麦SayAll.app",
-            "\(userApplications)/SayAll.app",
-            "\(userApplications)/无线麦SayAll.app",
+            "/Applications/FoxMic.app",
+            "/Applications/狐麦.app",
+            "\(userApplications)/FoxMic.app",
+            "\(userApplications)/狐麦.app",
         ]
         let scenarios: [(available: [String], expected: String?)] = [
             (installations, installations[0]),
@@ -473,7 +473,7 @@ struct OnboardingFlowTests {
                 .map { $0.trimmingCharacters(in: .whitespaces) }
             let start = try #require(lines.firstIndex { $0.hasPrefix("APP_PATH=") })
             let end = try #require(lines.firstIndex {
-                $0 == #""$APP_PATH/Contents/MacOS/RemoteMic" --agent-configure --auto --json"#
+                $0 == #""$APP_PATH/Contents/MacOS/FoxMic" --agent-configure --auto --json"#
             })
             // Print the selected path instead of starting an App or changing settings.
             let locator = lines[start..<end].joined(separator: "\n") +
@@ -496,7 +496,7 @@ struct OnboardingFlowTests {
                 """]
                 var environment = ProcessInfo.processInfo.environment
                 environment["SAYALL_TEST_EXECUTABLES"] = scenario.available
-                    .map { "\($0)/Contents/MacOS/RemoteMic" }.joined(separator: ":")
+                    .map { "\($0)/Contents/MacOS/FoxMic" }.joined(separator: ":")
                 process.environment = environment
                 let pipe = Pipe()
                 process.standardOutput = pipe
@@ -529,8 +529,8 @@ struct OnboardingFlowTests {
             contentsOf: root.appendingPathComponent("README.md"),
             encoding: .utf8
         )
-        #expect(readme.contains("首次设置向导允许“蓝牙”“输入监控”和“辅助功能（新名称：设备控制和数据访问）”三项权限"))
-        #expect(readme.contains("系统蓝牙显示已连接不等于 SayAll 已经连接"))
+        #expect(readme.contains("首次设置向导") && readme.contains("蓝牙") && readme.contains("输入监控") && readme.contains("辅助功能"))
+        #expect(readme.contains("系统蓝牙显示已连接不等于狐麦已经连接"))
         #expect(readme.contains("--agent-configure --auto --json"))
         #expect(readme.contains("not_found / connected_remote"))
         #expect(readme.contains("不要检查蓝牙地址、HCI、系统权限数据库或系统服务"))

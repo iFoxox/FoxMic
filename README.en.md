@@ -10,6 +10,12 @@ Use a Bluetooth remote for voice input, phrases and app shortcuts on macOS. FoxM
 - **Button profiles** — Save different shortcuts for each app and switch manually or follow the frontmost app.
 - **Siri Remote** — Local audio capture is implemented for Lightning (A2540) and USB-C (A2854). Physical-device verification is pending.
 
+## FoxMic 1.0.0
+
+Open Devices to see the current remote, volume, voice shortcut and key profile. Drag the model to rotate it or double-click to reset. The 3D preview lets you inspect the RC001, RC003, A2540 and A2854 without pairing or switching devices. Select Show port for a close-up of the connector on the RC003 or either Apple model.
+
+The microphone test shows levels from the selected Mac input for up to 30 seconds. To check actual remote audio, connect the remote and hold its voice button.
+
 ## Build on Apple Silicon
 
 Use macOS 14 or later and a Swift 6.2 toolchain. The first build downloads Opus.

@@ -1380,6 +1380,17 @@ final class VirtualAudioOutput {
     struct OutputWriteStatistics: Equatable {
         var writtenSamples = 0
         var clippedSamples = 0
+        var peak: Float = 0
+    }
+
+    private var displayPeak: Float = 0
+
+    func consumeDisplayPeak() -> Float {
+        playbackLock.lock()
+        defer { playbackLock.unlock() }
+        let peak = displayPeak
+        displayPeak = 0
+        return peak
     }
 
     private func makeBuffer(
@@ -1406,6 +1417,7 @@ final class VirtualAudioOutput {
                 normalized,
                 scale: scale
             )
+            statistics.peak = max(statistics.peak, abs(channel[index]))
         }
         statistics.writtenSamples += samples.count
         buffer.frameLength = AVAudioFrameCount(samples.count)
@@ -1439,6 +1451,7 @@ final class VirtualAudioOutput {
         playbackCounters.scheduledBuffers += 1
         playbackCounters.scheduledSamples += sampleCount
         playbackCounters.writtenSamples += writeStatistics.writtenSamples
+        displayPeak = max(displayPeak, writeStatistics.peak)
         playbackCounters.clippedSamples += writeStatistics.clippedSamples
         playbackCountersByDeliveryGeneration[deliveryGeneration, default: .init()].scheduledBuffers += 1
         playbackCountersByDeliveryGeneration[deliveryGeneration, default: .init()].scheduledSamples += sampleCount

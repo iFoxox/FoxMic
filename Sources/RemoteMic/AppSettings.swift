@@ -35,6 +35,30 @@ private struct OnboardingVoiceConfigurationSnapshot: Codable {
     let chromecastVoiceMode: ChromecastVoiceMode
 }
 
+enum OnboardingOrigin: String, Codable {
+    case connection, settings
+}
+
+/// Only values the wizard can change. Device history and unrelated preferences stay live.
+private struct OnboardingRestart: Codable {
+    let origin: OnboardingOrigin
+    let version: Int
+    let availability: OnboardingRemoteAvailability
+    let method: OnboardingControlMethod
+    let source: OnboardingControlSource
+    let xiaomiModel: OnboardingXiaomiRemoteModel?
+    let appleGeneration: OnboardingAppleRemoteGeneration?
+    let tool: OnboardingVoiceTool
+    let preference: OnboardingVoiceBindingPreference
+    let gesture: VoiceGestureMode?
+    let binding: VoiceToolUserBinding?
+    let voice: OnboardingVoiceConfigurationSnapshot
+    let audioUID: String
+    let volume: Double
+    let mappingEnabled: Bool
+    let profileID: UUID?
+}
+
 private struct PersonalizedConfiguration: Codable {
     let formatVersion: Int
     /// 旧版以 dB 表示的增益，只用于读取历史配置；写出时由 `outputVolumePercent` 折算。
@@ -379,6 +403,7 @@ final class AppSettings: ObservableObject {
         static let onboardingVerifiedVoiceBinding = "onboarding.verifiedVoiceBinding"
         static let onboardingStagedVoiceBinding = "onboarding.stagedVoiceBinding"
         static let onboardingTrialSnapshot = "onboarding.trialSnapshot"
+        static let onboardingRestart = "onboarding.restart"
         static let onboardingSiriRemoteInitiallyEnabled = "onboarding.siriRemoteInitiallyEnabled"
         static let onboardingAgentConfigurationPending = "onboarding.agentConfigurationPending"
         static let onboardingMigrationVersion = "onboarding.migrationVersion"
@@ -1120,6 +1145,11 @@ final class AppSettings: ObservableObject {
 
     @Published private(set) var stagedVoiceToolBinding: VoiceToolUserBinding?
 
+    private var onboardingRestart: OnboardingRestart?
+    var onboardingOrigin: OnboardingOrigin? {
+        isOnboardingComplete ? nil : onboardingRestart?.origin
+    }
+
     var isOnboardingComplete: Bool {
         onboardingCompletedVersion >= Self.currentOnboardingVersion
     }
@@ -1860,6 +1890,19 @@ final class AppSettings: ObservableObject {
         }
         recoverRemoteProfileDataIfNeeded()
         _ = localUsageLedger
+        if !isOnboardingComplete, !defaults.bool(forKey: Keys.onboardingAgentConfigurationPending) {
+            if let data = defaults.data(forKey: Keys.onboardingRestart),
+               let restart = try? JSONDecoder().decode(OnboardingRestart.self, from: data),
+               restart.version >= Self.currentOnboardingVersion {
+                onboardingRestart = restart
+            } else if Self.currentOnboardingVersion == 1,
+                      defaults.object(forKey: Keys.onboardingCompletedVersion) as? Int == 0,
+                      firstUseEvents.contains(where: { $0.kind == .completed }) {
+                // Older builds reset the version without saving a return destination.
+                // Preserve the remaining configuration, including any verified voice tool.
+                saveOnboardingRestart(from: .connection)
+            }
+        }
     }
 
     private func migrateTranscriptAccessPolicyIfNeeded() {
@@ -2122,11 +2165,66 @@ final class AppSettings: ObservableObject {
         onboardingStep = .complete
         onboardingCompletedVersion = Self.currentOnboardingVersion
         pendingOnboardingVoiceKeyMigration = nil
+        clearOnboardingRestart()
         defaults.removeObject(forKey: Keys.onboardingSiriRemoteInitiallyEnabled)
     }
 
-    func restartOnboarding() {
+    private func saveOnboardingRestart(from origin: OnboardingOrigin) {
+        let restart = OnboardingRestart(
+            origin: origin, version: max(onboardingCompletedVersion, Self.currentOnboardingVersion),
+            availability: onboardingRemoteAvailability, method: onboardingControlMethod,
+            source: onboardingControlSource, xiaomiModel: onboardingXiaomiRemoteModel,
+            appleGeneration: onboardingAppleRemoteGeneration, tool: onboardingVoiceTool,
+            preference: onboardingVoiceBindingPreference, gesture: onboardingPreferredGesture,
+            binding: verifiedVoiceToolBinding,
+            voice: OnboardingVoiceConfigurationSnapshot(
+                voiceKeyMode: voiceKeyMode, voiceFnTapModeEnabled: voiceFnTapModeEnabled,
+                chromecastVoiceMode: chromecastVoiceMode
+            ),
+            audioUID: selectedAudioDeviceUID, volume: outputVolumePercent,
+            mappingEnabled: customMappingEnabled, profileID: selectedRemoteProfileID
+        )
+        onboardingRestart = restart
+        defaults.set(try? JSONEncoder().encode(restart), forKey: Keys.onboardingRestart)
+    }
+
+    private func clearOnboardingRestart() {
+        onboardingRestart = nil
+        defaults.removeObject(forKey: Keys.onboardingRestart)
+    }
+
+    @discardableResult
+    func cancelOnboardingRestart() -> OnboardingOrigin? {
+        guard !isOnboardingComplete, let restart = onboardingRestart else { return nil }
         discardOnboardingVoiceTrial()
+        onboardingRemoteAvailability = restart.availability
+        onboardingControlMethod = restart.method
+        onboardingControlSource = restart.source
+        onboardingXiaomiRemoteModel = restart.xiaomiModel
+        onboardingAppleRemoteGeneration = restart.appleGeneration
+        onboardingVoiceTool = restart.tool
+        onboardingVoiceBindingPreference = restart.preference
+        onboardingPreferredGesture = restart.gesture
+        verifiedVoiceToolBinding = restart.binding
+        voiceKeyMode = restart.voice.voiceKeyMode
+        voiceFnTapModeEnabled = restart.voice.voiceFnTapModeEnabled
+        chromecastVoiceMode = restart.voice.chromecastVoiceMode
+        if selectedAudioDeviceUID != restart.audioUID { selectedAudioDeviceUID = restart.audioUID }
+        if outputVolumePercent != restart.volume { outputVolumePercent = restart.volume }
+        customMappingEnabled = restart.mappingEnabled
+        if let id = restart.profileID, id != selectedRemoteProfileID { selectRemoteProfile(id) }
+        defaults.removeObject(forKey: Keys.onboardingSiriRemoteInitiallyEnabled)
+        defaults.removeObject(forKey: Keys.firstUseStepStartedAt)
+        defaults.removeObject(forKey: Keys.firstUseLastSignature)
+        onboardingStep = .complete
+        onboardingCompletedVersion = restart.version
+        clearOnboardingRestart()
+        return restart.origin
+    }
+
+    func restartOnboarding(from origin: OnboardingOrigin = .connection) {
+        discardOnboardingVoiceTrial()
+        if isOnboardingComplete { saveOnboardingRestart(from: origin) }
         onboardingVoiceTool = .unselected
         onboardingRemoteAvailability = .unselected
         onboardingControlMethod = .unselected
@@ -2144,6 +2242,7 @@ final class AppSettings: ObservableObject {
     /// Re-enters the real verification page without clearing the user's saved device,
     /// mappings, audio choice, or other onboarding selections.
     func prepareOnboardingForAgentConfiguration() {
+        clearOnboardingRestart()
         discardOnboardingVoiceTrial()
         onboardingCompletedVersion = 0
         onboardingStep = .voiceTest

@@ -7,7 +7,7 @@ struct SettingsSidebarRow: View {
     var showsUpdateBadge = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: 12) {
             Image(systemName: systemImage)
                 .resizable()
                 .scaledToFit()
@@ -15,7 +15,7 @@ struct SettingsSidebarRow: View {
                 .frame(width: 18, height: 18)
                 .accessibilityHidden(true)
             title
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14, weight: .medium))
                 .multilineTextAlignment(.leading)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
@@ -29,7 +29,7 @@ struct SettingsSidebarRow: View {
         }
         .padding(.leading, 9)
         .padding(.trailing, showsUpdateBadge ? 7 : 9)
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
         .contentShape(Rectangle())
     }

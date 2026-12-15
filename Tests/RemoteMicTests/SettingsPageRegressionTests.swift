@@ -242,7 +242,7 @@ struct SettingsPageRegressionTests {
         #expect(source.contains("proxy.scrollTo(selectedProfileID, anchor: .center)"))
     }
 
-    @Test func holdChipUsesTheSharedCanvasChrome() throws {
+    @Test func holdModeUsesTheTriggerPickerAndHasItsOwnAction() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -252,20 +252,12 @@ struct SettingsPageRegressionTests {
             encoding: .utf8
         )
 
-        // 三种画布的「按住」胶囊必须是同一份规格，不能在各自画布里再写一遍数值。
-        #expect(canvasSource.contains("enum RemoteMappingCardChrome"))
-        #expect(canvasSource.contains("static let background = AnyShapeStyle(.quaternary)"))
-        let chipStart = try #require(canvasSource.range(of: "Text(holdSummary(button))"))
-        let remainder = canvasSource[chipStart.lowerBound...]
-        let chipEnd = try #require(remainder.range(of: ".background("))
-        let chip = remainder[..<chipEnd.upperBound]
-        #expect(chip.contains("RemoteMappingCardChrome.HoldChip"))
-        #expect(!chip.contains("size: 12"))
-        #expect(!chip.contains("padding(.horizontal, 6)"))
-        #expect(!chip.contains("cornerRadius: 5"))
+        #expect(canvasSource.contains("Text(\"fox.hold\").tag(nil as ButtonTrigger?)"))
+        #expect(canvasSource.contains("if let trigger { onEdit(button, trigger) } else { onEditHold(button) }"))
+        #expect(canvasSource.contains("guard !reservedButtons.contains(button)"))
     }
 
-    @Test func settingsSidebarAndPageUseTheSameBackgroundColor() throws {
+    @Test func sidebarAndContentUseAdaptiveFoxColors() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -275,11 +267,8 @@ struct SettingsPageRegressionTests {
             encoding: .utf8
         )
 
-        #expect(
-            settingsSource.contains(
-                ".background(Color(nsColor: .controlBackgroundColor).ignoresSafeArea())"
-            )
-        )
+        #expect(settingsSource.contains(".background(FoxStyle.background.ignoresSafeArea())"))
+        #expect(settingsSource.contains(".background(FoxStyle.sidebar.ignoresSafeArea"))
         #expect(!settingsSource.contains(
             ".background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())"
         ))
@@ -437,7 +426,7 @@ struct SettingsPageRegressionTests {
         )
 
         #expect(pastedValues == [[
-            "SayAll settings diagnostics",
+            "FoxMic settings diagnostics",
             "app_version=1.9.22 (183)",
             "permission_bluetooth=true",
             "permission_input_monitoring=false",
@@ -791,10 +780,9 @@ struct SettingsPageRegressionTests {
         let headerStart = try #require(settingsSource.range(of: "private var mappingPageHeader"))
         let headerSource = settingsSource[headerStart.lowerBound..<mappingPage.lowerBound]
         let title = try #require(headerSource.range(of: "PageHeader(title:"))
-        let subtitle = try #require(headerSource.range(of: "Text(localization.text(\"button_mapping.page.subtitle\"))"))
         let toggle = try #require(headerSource.range(of: "mappingHeaderToggle"))
-        #expect(title.lowerBound < subtitle.lowerBound)
-        #expect(subtitle.lowerBound < toggle.lowerBound)
+        #expect(title.lowerBound < toggle.lowerBound)
+        #expect(!headerSource.contains("button_mapping.page.subtitle"))
         #expect(headerSource.contains("VStack(alignment: .leading, spacing: 6)"))
         #expect(!headerSource.contains("HStack"))
         // 卡片按底边对齐页头：底边固定后，页头到工具行的间距不再随控制器卡片高度变化。
@@ -1319,7 +1307,7 @@ struct SettingsPageRegressionTests {
         #expect(settingsSource.contains("WindowDragArea()"))
         #expect(settingsSource.contains("window?.performDrag(with: event)"))
         #expect(settingsSource.contains("SettingsPageBehavior.sidebarTopDragHeight"))
-        #expect(!sidebarSource.contains(".ignoresSafeArea(.container, edges: .top)"))
+        #expect(sidebarSource.contains("WindowDragArea().frame(height: SettingsPageBehavior.sidebarTopDragHeight)"))
     }
 
     @Test func settingsWindowEstablishesItsFullSizeBeforeCentering() throws {
@@ -1517,8 +1505,8 @@ struct SettingsPageRegressionTests {
         )
 
         #expect(canvas.contains("var actionConfigured: ((RemoteButton, ButtonTrigger) -> Bool)?"))
-        #expect(canvas.contains("actionConfigured?(button, trigger) == true"))
-        #expect(canvas.contains("? Color.accentColor"))
+        #expect(canvas.contains("actionConfigured?(key, $0)"))
+        #expect(canvas.contains("configured ? FoxStyle.accent : Color.secondary"))
         #expect(settings.contains("actionConfigured: { button, trigger in"))
         #expect(settings.contains(
             "mappingConfiguration(for: button, trigger: trigger).action != .disabled"
@@ -1721,8 +1709,8 @@ struct SettingsPageRegressionTests {
             range: sidebarStart.upperBound..<source.endIndex
         ))
         let sidebarSource = source[sidebarStart.lowerBound..<visibleSectionsStart.lowerBound]
-        #expect(!sidebarSource.contains(".ignoresSafeArea(.container, edges: .top)"))
-        #expect(source.contains("showsAnchor: activeButtons.contains(placement.button)"))
+        #expect(sidebarSource.contains(".background(FoxStyle.sidebar.ignoresSafeArea"))
+        #expect(mappingCanvasSource.contains("ring(activeButtons.contains(key)"))
         #expect(source.contains(".toggleStyle(.switch)"))
         #expect(source.contains("button_mapping.permission_prompt.open"))
         #expect(source.contains("mappingVoiceKeyModeControl"))
@@ -1874,7 +1862,9 @@ struct SettingsPageRegressionTests {
         #expect(!mappingCanvasSource.contains("size: 11"))
         #expect(!mappingCanvasSource.contains("minimumScaleFactor"))
         #expect(source.contains("remoteModel: settings.selectedRemoteProfile?.model"))
-        #expect(source.range(of: "MappingRemotePhoto(model: remoteModel)")!.lowerBound < source.range(of: "connectionLines(metrics: metrics)")!.lowerBound)
+        let photo = try #require(mappingCanvasSource.range(of: "MappingRemotePhoto(model: remoteModel)"))
+        let hotspots = try #require(mappingCanvasSource.range(of: "Button { edit(key) }"))
+        #expect(photo.lowerBound < hotspots.lowerBound)
 
         let voiceFnToggle = "Toggle(\"connection.voice_fn_tap.enabled\""
         #expect(source.components(separatedBy: voiceFnToggle).count == 2)
@@ -1884,7 +1874,7 @@ struct SettingsPageRegressionTests {
         )
     }
 
-    @Test func mappingCardsKeepThreeActionColumnsAndUseASeparateHoldEditor() throws {
+    @Test func mappingPickerKeepsThreeTriggersAndASeparateHoldEditor() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -1907,9 +1897,9 @@ struct SettingsPageRegressionTests {
         )
 
         #expect(canvas.contains("ForEach(ButtonTrigger.allCases)"))
-        #expect(canvas.contains("Text(holdSummary(button))"))
+        #expect(canvas.contains("?? holdSummary(key)"))
         #expect(canvas.contains("onEditHold(button)"))
-        #expect(canvas.contains("let cardHeight: CGFloat = 72"))
+        #expect(canvas.contains("ForEach(placements) { row($0.button) }"))
         #expect(settings.contains("mappingHoldEditorPanel(button)"))
         #expect(settings.contains("RemoteButtonHoldMode.selectableCases"))
         #expect(settings.contains(".disabled(profileUnsupported || !canWriteMappingHold(button) || !blockers.isEmpty)"))
@@ -2198,12 +2188,12 @@ struct SettingsPageRegressionTests {
 
         let settingsPage = try #require(source.components(separatedBy: "private var aboutPage").last)
         #expect(settingsPage.contains("updateInformationContent"))
-        #expect(settingsPage.contains("about.version.check_prerelease"))
+        #expect(settingsPage.contains("Picker(\"settings.section.settings\",selection:$foxSettingsTab)"))
         #expect(settingsPage.contains("about.version.update_to"))
         #expect(settingsPage.contains("settingsPage(contentPadding: 28)"))
         #expect(!settingsPage.contains("settings.application_updates.title"))
         #expect(!settingsPage.contains("about.version.recheck"))
-        #expect(!settingsPage.contains("about.version.history"))
+        #expect(settingsPage.contains("Link(\"about.version.history\", destination: AppLinks.releases)"))
         #expect(settingsPage.contains("ForEach(AppLanguage.allCases)"))
         #expect(settingsPage.contains(".pickerStyle(.segmented)"))
         let languageSectionStart = try #require(
@@ -2237,10 +2227,10 @@ struct SettingsPageRegressionTests {
             contentsOf: root.appendingPathComponent("Sources/RemoteMic/RemoteMicApp.swift"),
             encoding: .utf8
         )
-        #expect(appSource.contains("SPUStandardUserDriverDelegate"))
-        #expect(appSource.contains("userDriverDelegate: self"))
-        #expect(appSource.contains("standardUserDriverShouldShowVersionHistory(for item: SUAppcastItem) -> Bool"))
-        #expect(appSource.contains("semantic_newer_but_sparkle_rejected"))
+        #expect(appSource.contains("FoxMicRelease.latest(after: current)"))
+        #expect(appSource.contains("updateInformation.setAvailable("))
+        #expect(appSource.contains("updateInformation.setUpToDate()"))
+        #expect(appSource.contains("updateInformation.setUnavailable()"))
     }
 
     @Test func statisticsVoiceSessionRankingUsesAccentColorForDecorativeHighlight() throws {
@@ -2295,8 +2285,8 @@ struct SettingsPageRegressionTests {
         #expect(controllerSource.contains("struct AppIconIdentifier"))
         #expect(controllerSource.contains("let options: [AppIconOption]"))
         #expect(controllerSource.contains("subdirectory: \"AppIcons\""))
-        #expect(controllerSource.contains("resourceName: \"faceted-duck\""))
-        #expect(controllerSource.contains("contentScale: 0.92"))
+        #expect(!controllerSource.contains("resourceName: \"faceted-duck\""))
+        #expect(settingsSource.contains("appIconCatalog.options.count > 1"))
         #expect(!controllerSource.contains("faceted-duck-intel"))
         #expect(buildSource.contains("Resources/AppIcons"))
         #expect(verifySource.contains("cmp -s"))
@@ -2373,7 +2363,7 @@ struct SettingsPageRegressionTests {
                 .components(separatedBy: "private var aboutPage").first
         )
         let aboutPage = try #require(settingsSource.components(separatedBy: "private var aboutPage").last)
-        #expect(sidebar.contains("Text(currentVersion)"))
+        #expect(sidebar.contains("狐麦 · \\(currentVersion)"))
         #expect(!sidebar.contains("Text(currentVersionWithBuild)"))
         #expect(aboutPage.contains("Text(currentVersionWithBuild)"))
         #expect(settingsSource.contains("private var currentVersionWithBuild: String"))
@@ -2487,7 +2477,7 @@ struct SettingsPageRegressionTests {
         #expect(source.contains("updateInformation.markAvailableUpdateSeen()"))
     }
 
-    @Test func profileSidebarUsesTheLoginFallbackAndSanitizedAccountDisplayName() throws {
+    @Test func sidebarKeepsFoxMicBrandSeparateFromAccounts() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -2503,9 +2493,8 @@ struct SettingsPageRegressionTests {
             encoding: .utf8
         )
 
-        #expect(source.contains(
-            "accountDisplayName: sidebarAccountDisplayName ?? membershipFeature.accountDisplayName"
-        ))
+        #expect(source.contains("Text(verbatim: \"FoxMic\")"))
+        #expect(!source.contains("sidebarAccountDisplayName ?? membershipFeature.accountDisplayName"))
         #expect(integration.contains("@Published private(set) var accountDisplayName: String?"))
         #expect(integration.contains("adapter.$accountDisplayName"))
     }
@@ -2781,7 +2770,7 @@ struct SettingsPageRegressionTests {
         #expect(!captureSource.contains("API"))
     }
 
-    @Test func profileOwnsSharingAboveStatisticsWithoutASidebarEntry() throws {
+    @Test func sharingFollowsTheChartWithoutASidebarEntry() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -2794,8 +2783,8 @@ struct SettingsPageRegressionTests {
         #expect(!source.contains("sharePanel(for: .about)"))
         #expect(!source.contains("Text(\"share.action\")"))
         #expect(!source.contains("share.sidebar.accessibility_label"))
-        #expect(source.contains("if visibleSections.contains(.statistics)"))
-        #expect(source.contains("sidebarButton(.statistics)"))
+        #expect(source.contains("ForEach(visibleSections.filter { $0 != .about })"))
+        #expect(source.contains("sidebarButton(section)"))
         #expect(source.contains("ShareCard(url: shareURL)"))
         #expect(!source.contains(".popover"))
 
@@ -2804,7 +2793,9 @@ struct SettingsPageRegressionTests {
         let profileSource = source[profileStart.lowerBound..<summaryStart.lowerBound]
         let sharePosition = try #require(profileSource.range(of: "sharePanel(for: .statistics)"))
         let metricsPosition = try #require(profileSource.range(of: "statisticsSummaryGrid"))
-        #expect(sharePosition.lowerBound < metricsPosition.lowerBound)
+        let chart = try #require(profileSource.range(of: "FoxUsageChart(settings: settings)"))
+        #expect(metricsPosition.lowerBound < chart.lowerBound)
+        #expect(chart.lowerBound < sharePosition.lowerBound)
     }
 
     @MainActor

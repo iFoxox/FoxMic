@@ -156,6 +156,7 @@ struct TranscriptHistorySection: View {
     @EnvironmentObject private var localization: LocalizationStore
 
     @State private var selectedApplicationKey: String?
+    @State private var search = ""
     @State private var isApplicationSwitcherExpanded = false
     @State private var expandedDayKeys: Set<String> = []
     @State private var copiedRecordID: UUID?
@@ -241,9 +242,14 @@ struct TranscriptHistorySection: View {
     }
 
     private var dayGroups: [TranscriptDayGroup] {
-        TranscriptHistoryPresentationPolicy.dayGroups(
-            records: filteredRecords,
-            assets: filteredAssets,
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let results = filteredRecords.filter {
+            query.isEmpty || $0.originalTranscript.localizedCaseInsensitiveContains(query)
+        }
+        let sessions = Set(results.map(\.sessionID))
+        return TranscriptHistoryPresentationPolicy.dayGroups(
+            records: results,
+            assets: filteredAssets.filter { query.isEmpty || sessions.contains($0.sessionID) },
             applicationKey: activeApplicationKey,
             now: presentationNow
         )
@@ -329,9 +335,7 @@ struct TranscriptHistorySection: View {
 
     private var offState: some View {
         VStack(spacing: 8) {
-            Image(systemName: "text.bubble.fill")
-                .font(.system(size: 28))
-                .foregroundStyle(.tertiary)
+            FoxTile(symbol: "clock.arrow.circlepath")
             Text("statistics.transcripts.disabled_title")
                 .font(.system(size: 14, weight: .semibold))
             Text("statistics.transcripts.disabled_detail")
@@ -340,7 +344,7 @@ struct TranscriptHistorySection: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, minHeight: 160)
+        .frame(maxWidth: .infinity, minHeight: 230)
         .padding(.horizontal, 22)
     }
 
@@ -562,6 +566,13 @@ struct TranscriptHistorySection: View {
                 }
 
                 Spacer(minLength: 16)
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("fox.search_history", text: $search).textFieldStyle(.plain)
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain)
+                    }
+                }.padding(10).frame(width: 225).background(FoxStyle.secondary, in: RoundedRectangle(cornerRadius: 9))
             }
 
             applicationManagementPanel

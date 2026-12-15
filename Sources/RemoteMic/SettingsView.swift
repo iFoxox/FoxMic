@@ -59,16 +59,16 @@ struct SettingsSection: RawRepresentable, Hashable, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .connection: return "link"
+        case .connection: return "antenna.radiowaves.left.and.right"
         case .privateFeature: return "sparkles"
         case .macros: return "command.square"
         case .buttonProfiles: return "rectangle.3.group"
         case .membership: return "crown.fill"
         case .mapping: return "keyboard"
-        case .applications: return "square.grid.2x2"
+        case .applications: return "macwindow"
         case .statistics: return "chart.bar"
-        case .commonPhrases: return "text.quote"
-        case .transcripts: return "text.bubble.fill"
+        case .commonPhrases: return "text.bubble"
+        case .transcripts: return "clock.arrow.circlepath"
         case .permissions: return "shield.lefthalf.filled"
         case .about: return "gearshape"
         default: return "square"
@@ -139,7 +139,7 @@ enum RemoteBatteryPresentationPolicy {
 }
 
 enum SettingsPageBehavior {
-    static let sidebarTopDragHeight: CGFloat = 5
+    static let sidebarTopDragHeight: CGFloat = 8
 
     /// 按键页设备区的固定卡片尺寸。三行设备卡的自然高度为 `72`，
     /// 未连接空状态必须使用同一宽高，切换连接状态时页头才不会被撑高或压矮。
@@ -773,6 +773,10 @@ struct SettingsView: View {
     @State private var supplementalSettings = SupplementalSettingsIntegration()
     @State private var supplementalPagesRevision = 0
     @State private var selectedSection: SettingsSection
+    @AppStorage("fox.appearance") private var foxAppearance = "system"
+    @Environment(\.accessibilityReduceMotion) private var foxReduceMotion
+    @State private var foxDetails = false
+    @State private var foxSettingsTab = 0
     /// 「按键」页组合动作搜索框的焦点。⌘F 由宿主广播，这里只响应，
     /// 不改 `selectedSection` 或任何既有页面状态。
     @FocusState private var isMappingMacroSearchFocused: Bool
@@ -912,7 +916,7 @@ struct SettingsView: View {
         self.sidebarAccountDisplayName = sidebarAccountDisplayName
         _supplementalSettings = State(initialValue: supplementalSettings ?? SupplementalSettingsIntegration())
         _selectedSection = State(initialValue: SettingsPageBehavior.initialSection(
-            requestedSection: initialSection,
+            requestedSection: initialSection ?? .connection,
             privateFeatureVisible: model.privateFeature.isFeatureVisible,
             macroFeatureVisible: model.macroFeature.isFeatureVisible,
             buttonProfilesVisible: model.macroFeature.isButtonProfilesVisible,
@@ -959,11 +963,13 @@ struct SettingsView: View {
             HStack(spacing: 0) {
                 sidebar
                     .frame(width: sidebarWidth)
-                Color(nsColor: .separatorColor)
+                FoxStyle.border
                     .frame(width: 1)
                     .frame(maxHeight: .infinity)
                     .ignoresSafeArea(.container, edges: .top)
                 selectedPage
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .transition(.opacity)
             }
             .accessibilityHidden(isCommunityHelpPresented)
 
@@ -975,7 +981,10 @@ struct SettingsView: View {
                 )
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor).ignoresSafeArea())
+        .background(FoxStyle.background.ignoresSafeArea())
+        .tint(FoxStyle.orange)
+        .accentColor(FoxStyle.orange)
+        .preferredColorScheme(foxAppearance == "system" ? nil : foxAppearance == "dark" ? .dark : .light)
         .environment(\.locale, localization.locale)
         .environment(\.openURL, OpenURLAction { url in
             guard url == URL(string: "sayall://membership") else { return .systemAction }
@@ -1026,6 +1035,8 @@ struct SettingsView: View {
             settingsNavigation.update(section: selectedSection, visible: sections)
         }
         .onChange(of: selectedSection) { section in
+            foxDetails = false
+            if section == .permissions { foxSettingsTab = 1 }
             settingsNavigation.update(section: section, visible: visibleSections)
             model.setMappingPageVisible(section == .mapping)
             if isCapturingMacMicrophoneShortcut { endMacMicrophoneShortcutCapture() }
@@ -1138,83 +1149,54 @@ struct SettingsView: View {
         )
     }
 
-    /// 侧边栏宽度只由最宽的一行（或页头）决定，文字左右留白保持相等。
-    private var sidebarWidth: CGFloat {
-        let rowLabelWidths = visibleSections.map { section in
-            SettingsPageBehavior.sidebarTextWidth(
-                sidebarTitleString(section),
-                size: SettingsPageBehavior.sidebarRowFontSize
-            ) + (showsSidebarBadge(for: section) ? 12 : 0)
-        }
-        return SettingsPageBehavior.sidebarWidth(
-            headerTitleWidth: SettingsPageBehavior.sidebarHeaderTextWidth("FoxMic"),
-            headerVersionWidth: SettingsPageBehavior.sidebarTextWidth(
-                currentVersion,
-                size: SettingsPageBehavior.sidebarHeaderVersionFontSize,
-                weight: .regular
-            ),
-            rowLabelWidths: rowLabelWidths
-        )
-    }
-
-    private func sidebarTitleString(_ section: SettingsSection) -> String {
-        if section == .privateFeature || section == .macros || section == .buttonProfiles
-            || section == .membership || section.supplementalID != nil {
-            return sectionTitle(section)
-        }
-        if section == .applications {
-            return localization.text("settings.section.applications.sidebar")
-        }
-        return localization.text(section.titleKey)
-    }
+    private var sidebarWidth: CGFloat { localization.locale.identifier.hasPrefix("zh") ? 184 : 204 }
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            WindowDragArea()
-                .frame(height: SettingsPageBehavior.sidebarTopDragHeight)
-                .accessibilityHidden(true)
-            HStack(alignment: .top, spacing: SettingsPageBehavior.sidebarHeaderIconSpacing) {
+            WindowDragArea().frame(height: SettingsPageBehavior.sidebarTopDragHeight).accessibilityHidden(true)
+            HStack(spacing: 9) {
                 Image(nsImage: appIconCatalog.image(for: settings.appIconIdentifier))
-                    .resizable()
-                    .scaledToFit()
-                    .frame(
-                        width: SettingsPageBehavior.sidebarHeaderIconWidth,
-                        height: SettingsPageBehavior.sidebarHeaderIconWidth
-                    )
+                    .resizable().scaledToFit().frame(width: 52,height: 52)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: -2) {
-                    Text(verbatim: "FoxMic")
-                        .font(BrandFont.sidebarTitleFont(size: SettingsPageBehavior.sidebarHeaderTitleFontSize))
-                    Text(currentVersion)
-                        .font(.system(size: SettingsPageBehavior.sidebarHeaderVersionFontSize))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: "FoxMic").font(BrandFont.sidebarTitleFont(size: 22))
+                    Text(localization.locale.identifier.hasPrefix("zh") ? "狐麦 · \(currentVersion)" : currentVersion)
+                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
                 }
-                .padding(.top, 6)
             }
-            .padding(.horizontal, SettingsPageBehavior.sidebarRowInset)
-            .padding(.top, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 75, alignment: .topLeading)
+            .padding(.leading, 17).padding(.top, 16).padding(.bottom, 30)
             .accessibilityElement(children: .combine)
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 0) {
-                    ForEach(visibleSections.filter { $0 != .statistics }) { section in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("fox.control").foregroundStyle(.secondary).font(.system(size:12))
+                        .padding(.leading, 28).padding(.bottom, 6)
+                    ForEach(visibleSections.filter { $0 != .about }) { section in
+                        if section == .commonPhrases {
+                            Text("fox.tools").foregroundStyle(.secondary).font(.system(size:12))
+                                .padding(.leading,28).padding(.top,22).padding(.bottom,6)
+                        }
                         sidebarButton(section)
                     }
                 }
             }
-            if visibleSections.contains(.statistics) {
-                sidebarButton(.statistics)
-                    .padding(.vertical, 6)
-                    .overlay(alignment: .top) {
-                        Color(nsColor: .separatorColor)
-                            .frame(height: 0.5)
-                            .padding(.horizontal, 12)
-                    }
-            }
+            sidebarButton(.about)
+            Divider().padding(.horizontal, 20).padding(.vertical, 10)
+            HStack {
+                Button { NSWorkspace.shared.open(AppLinks.githubRepository) } label: {
+                    Label("fox.help",systemImage:"questionmark.circle")
+                }
+                Spacer()
+                Button {
+                    foxAppearance = colorScheme == .dark ? "light" : "dark"
+                } label: {
+                    Image(systemName:colorScheme == .dark ? "sun.max" : "moon")
+                        .font(.system(size:16)).frame(width:26,height:26)
+                }.help("fox.theme").accessibilityLabel("fox.theme")
+            }.font(.system(size:13)).buttonStyle(.plain).foregroundStyle(.secondary)
+                .padding(.horizontal, 24).padding(.bottom, 14)
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(FoxStyle.sidebar.ignoresSafeArea(.container, edges: .top))
     }
 
     private var supplementalPages: [SupplementalSettingsPage] {
@@ -1243,17 +1225,22 @@ struct SettingsView: View {
     }
 
     private var visibleSections: [SettingsSection] {
-        SettingsPageBehavior.sidebarSections(
+        let available = SettingsPageBehavior.sidebarSections(
             privateFeatureVisible: privateFeature.isFeatureVisible,
             macroFeatureVisible: macroFeature.isFeatureVisible,
             buttonProfilesVisible: macroFeature.isButtonProfilesVisible,
             membershipVisible: membershipFeature.isFeatureVisible,
             supplementalPageIDs: supplementalPages.map(\.id)
         )
+        let primary: [SettingsSection] = [.connection, .mapping, .buttonProfiles, .applications]
+        let tools: [SettingsSection] = [.transcripts, .statistics, .about]
+        let extras = available.filter { !primary.contains($0) && !tools.contains($0) }
+        return primary.filter(available.contains) + extras
+            + (membershipFeature.canUseCommonPhrases ? [.commonPhrases] : []) + tools
     }
 
     private func sidebarButton(_ section: SettingsSection) -> some View {
-        let isSelected = (selectedSection == .commonPhrases ? .mapping : selectedSection) == section
+        let isSelected = SettingsPageBehavior.visibleSection(for: selectedSection) == section
         let showsBadge = showsSidebarBadge(for: section)
         let showsSupplementalBadge = showsSupplementalBadge(for: section)
         return Button {
@@ -1265,15 +1252,15 @@ struct SettingsView: View {
                 showsUpdateBadge: showsBadge
             )
             .background {
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(isSelected ? Color.accentColor.opacity(0.10) : Color.clear)
+                RoundedRectangle(cornerRadius: 11)
+                    .fill(isSelected ? FoxStyle.orange.opacity(0.125) : Color.clear)
             }
             .padding(.vertical, 2)
         }
         .buttonStyle(.plain)
         .compatibilityFocusEffectDisabled()
-        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-        .padding(.horizontal, 6)
+        .foregroundStyle(isSelected ? FoxStyle.accent : Color.primary.opacity(0.83))
+        .padding(.horizontal, 14)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityValue(
             showsBadge
@@ -1283,6 +1270,8 @@ struct SettingsView: View {
     }
 
     private func sidebarTitle(_ section: SettingsSection) -> Text {
+        if section == .connection { return Text("fox.connection") }
+        if section == .mapping { return Text("button_mapping.page.title") }
         if section == .privateFeature || section == .macros || section == .buttonProfiles
             || section == .membership || section.supplementalID != nil {
             return Text(sectionTitle(section))
@@ -1294,7 +1283,9 @@ struct SettingsView: View {
     }
 
     private func selectSidebarSection(_ section: SettingsSection) {
-        selectedSection = section
+        withAnimation(foxReduceMotion ? nil : .easeOut(duration: 0.16)) {
+            selectedSection = section
+        }
         if SettingsPageBehavior.marksUpdateAsSeen(whenSelecting: section) {
             updateInformation.markAvailableUpdateSeen()
         }
@@ -1465,32 +1456,88 @@ struct SettingsView: View {
     }
 
     private func settingsPage<Header: View, Content: View>(
-        contentPadding: CGFloat = 22,
+        contentPadding: CGFloat = 26,
         @ViewBuilder header: () -> Header,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         VStack(spacing: 0) {
-            // 页头：上 8 / 下 8，标题 24、副标题 13，见产品界面规范「Mac 设置窗口页头」。
             header()
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
+                .padding(.horizontal, contentPadding)
+                .padding(.top, 6)
+                .frame(minHeight: 55)
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-            Divider()
 
             ScrollView(.vertical, showsIndicators: false) {
                 content()
-                    .padding(contentPadding)
+                    .padding(.horizontal,contentPadding)
+                    .padding(.top,10)
+                    .padding(.bottom,contentPadding)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .compatibilityScrollEdgeEffect()
         }
     }
 
-    private var connectionPage: some View {
+    @ViewBuilder private var connectionPage: some View {
+        if foxDetails {
+            connectionDetails
+        } else {
+            VStack(spacing: 0) {
+                HStack {
+                    PageHeader(title: localization.text("fox.connection"))
+                    Spacer()
+                    Button {
+                        settings.restartOnboarding(from: .connection)
+                    } label: {
+                        Label("fox.add",systemImage:"plus")
+                    }
+                    .buttonStyle(FoxButton(prominent:true))
+                    .disabled(model.isStreaming || model.macMicrophoneState.isActive)
+                    .accessibilityIdentifier("connection-connect-new-device")
+                }
+                .frame(height: 59)
+                ScrollView(.vertical, showsIndicators:false) {
+                    VStack(spacing: 14) {
+                        FoxConnection(model:model,settings:settings,localization:localization,
+                                      showDetails:{foxDetails = true},
+                                      showProfiles:{selectSidebarSection(.buttonProfiles)})
+                        if let warning = model.voiceKeyCompatibilityWarning {
+                            voiceKeyCompatibilityWarningPanel(warning)
+                        }
+                        if !model.hasCompatibleVoiceOutputDevice {
+                            Label("audio.compatibility.missing_notice", systemImage:"exclamationmark.triangle")
+                                .foregroundStyle(FoxStyle.accent).fixedSize(horizontal:false,vertical:true)
+                        }
+                        if settings.selectedRemoteProfile?.model.isAppleSiriRemote == true {
+                            #if LOCAL_SIRI_REMOTE
+                            Text(localSiriStatus).foregroundStyle(.secondary)
+                            #endif
+                        }
+                        Button { foxDetails = true } label: {
+                            Label("fox.details",systemImage:"slider.horizontal.3")
+                        }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 1).padding(.bottom,14)
+                }
+            }
+            .padding(.horizontal,31)
+            .onAppear {
+                model.refreshRemoteDiscovery()
+                model.refreshVoiceKeyCompatibilityWarning()
+                model.selectConnectedRemoteForConnectionPage()
+            }
+            .onChange(of:model.connectedRemoteProfileIDs) { _ in model.selectConnectedRemoteForConnectionPage() }
+        }
+    }
+
+    private var connectionDetails: some View {
         settingsPage {
-            PageHeader(title: localization.text("connection.page.title"))
+            HStack {
+                Button { foxDetails = false } label: {
+                    Label("onboarding.action.return_connection",systemImage:"chevron.left")
+                }.buttonStyle(FoxButton()).keyboardShortcut(.cancelAction)
+                PageHeader(title: localization.text("fox.details"))
+            }
         } content: {
             if let warning = model.voiceKeyCompatibilityWarning {
                 voiceKeyCompatibilityWarningPanel(warning)
@@ -1931,7 +1978,7 @@ struct SettingsView: View {
                     AppLogger.shared.write(
                         "CONNECTION NEW DEVICE phase=requested action=restart_onboarding source=connection_page"
                     )
-                    settings.restartOnboarding()
+                    settings.restartOnboarding(from: .connection)
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "plus")
@@ -3310,10 +3357,6 @@ struct SettingsView: View {
     private var mappingPageHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
             PageHeader(title: localization.text("button_mapping.page.title"))
-            Text(localization.text("button_mapping.page.subtitle"))
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             mappingHeaderToggle
         }
     }
@@ -5878,12 +5921,15 @@ struct SettingsView: View {
 
     private var applicationsPage: some View {
         settingsPage {
-            VStack(alignment: .leading, spacing: 6) {
+            HStack {
                 PageHeader(title: localization.text("settings.section.applications"))
-                Text("custom_application.page.subtitle")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button {
+                    guard let id = pickCustomApplicationProfile() else { return }
+                    applicationDetailProfileID = id
+                    applicationShortcutCaptureProfileID = nil
+                } label: { Label("custom_application.add", systemImage: "plus") }
+                    .buttonStyle(FoxButton(prominent: true))
             }
         } content: {
             if settings.customApplicationProfiles.isEmpty {
@@ -5915,15 +5961,6 @@ struct SettingsView: View {
                     }
                 }
 
-                Button {
-                    guard let id = pickCustomApplicationProfile() else { return }
-                    applicationDetailProfileID = id
-                    applicationShortcutCaptureProfileID = nil
-                } label: {
-                    Label("custom_application.add", systemImage: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                }
-                .compatibilityButtonStyle(.standard)
             }
         }
     }
@@ -5980,24 +6017,16 @@ struct SettingsView: View {
 
     private var applicationEmptyPanel: some View {
         GlassPanel {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(spacing: 12) {
+                FoxTile(symbol: "macwindow.badge.plus")
                 Text("custom_application.empty_title")
                     .font(.system(size: 20, weight: .bold))
                 Text("custom_application.empty_hint")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button {
-                    guard let id = pickCustomApplicationProfile() else { return }
-                    applicationDetailProfileID = id
-                    applicationShortcutCaptureProfileID = nil
-                } label: {
-                    Label("custom_application.add", systemImage: "plus")
-                        .font(.system(size: 13, weight: .semibold))
-                }
-                .compatibilityButtonStyle(.prominent)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 230)
         }
     }
 
@@ -7175,8 +7204,8 @@ struct SettingsView: View {
             PageHeader(title: localization.text("statistics.page.title"))
         } content: {
             VStack(spacing: 14) {
-                sharePanel(for: .statistics)
                 statisticsSummaryGrid
+                FoxUsageChart(settings: settings)
                 StatisticsColumnsLayout {
                     statisticsRankingPanel
                     VStack(spacing: 14) {
@@ -7184,6 +7213,7 @@ struct SettingsView: View {
                         statisticsVoiceSessionRankingPanel
                     }
                 }
+                sharePanel(for: .statistics)
             }
         }
     }
@@ -7669,11 +7699,19 @@ struct SettingsView: View {
 
     private var aboutPage: some View {
         settingsPage(contentPadding: 28) {
-            PageHeader(title: localization.text("settings.page.title"))
+            HStack {
+                PageHeader(title: localization.text("settings.section.settings"))
+                Spacer()
+                Picker("settings.section.settings",selection:$foxSettingsTab) {
+                    Text("settings.general.title").tag(0)
+                    Text("fox.privacy").tag(1)
+                    Text("fox.about").tag(2)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
         } content: {
             CompatibilityGlassContainer(spacing: 0) {
                 VStack(spacing: 0) {
-                    Group {
+                    if foxSettingsTab == 2 {
                         HStack(alignment: .top, spacing: 28) {
                             VStack(alignment: .leading, spacing: 8) {
                                 Image(nsImage: appIconCatalog.image(
@@ -7755,12 +7793,24 @@ struct SettingsView: View {
                     }
 
 
-                    inlinePermissionsSection
+                    if foxSettingsTab == 1 {
+                        inlinePermissionsSection
+                        inlineDiagnosticsSection
+                    }
 
+                    if foxSettingsTab == 0 {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("settings.general.title")
-                            .font(.title3.weight(.semibold))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack {
+                            FoxTile(symbol:"sun.max",color:.orange)
+                            Text("fox.appearance")
+                            Spacer()
+                            Picker("fox.appearance",selection:$foxAppearance) {
+                                Text("fox.system").tag("system")
+                                Text("fox.light").tag("light")
+                                Text("fox.dark").tag("dark")
+                            }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                        }.padding(.vertical,6)
+                        Divider()
 
                         if membershipFeature.isEnvironmentSettingsVisible {
                             membershipFeature.serviceEnvironmentSettingsView()
@@ -8001,7 +8051,7 @@ struct SettingsView: View {
                                 })
                                 Spacer(minLength: 20)
                                 Button("about.preferences.restart_onboarding_action") {
-                                    settings.restartOnboarding()
+                                    settings.restartOnboarding(from: .settings)
                                 }
                                 .compatibilityButtonStyle(.standard)
                             }
@@ -8020,11 +8070,10 @@ struct SettingsView: View {
                     if macroFeature.shouldShowEnrollment {
                         macroFeature.enrollmentView()
                     }
-
-                    inlineDiagnosticsSection
-
-                    settingsSupportSection
+                    }
+                    if foxSettingsTab == 2 { settingsSupportSection }
                 }
+                .foxPanel()
             }
         }
         .onAppear {
@@ -8146,7 +8195,7 @@ struct SettingsView: View {
         switch section {
         case .privateFeature: privateFeature.sectionSystemImage
         case .macros: macroFeature.sectionSystemImage
-        case .buttonProfiles: macroFeature.buttonProfilesSectionSystemImage
+        case .buttonProfiles: "square.3.layers.3d"
         case .membership: membershipFeature.sectionSystemImage
         default: supplementalPages.first { SettingsSection.supplemental($0.id) == section }?.systemImage ?? section.systemImage
         }
@@ -9149,32 +9198,7 @@ struct GlassPanel<Content: View>: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        if #available(macOS 26.0, *), SettingsVisualRenderingPolicy.usesNativeGlass {
-            content
-                .padding(16)
-                .glassEffect(.regular, in: shape)
-        } else if SettingsVisualRenderingPolicy.isScreenshotHarness {
-            content
-                .padding(16)
-                .background(Color(nsColor: .controlBackgroundColor), in: shape)
-                .overlay(
-                    shape.stroke(
-                        Color(nsColor: .separatorColor).opacity(0.45),
-                        lineWidth: 1
-                    )
-                )
-        } else {
-            content
-                .padding(16)
-                .background(.regularMaterial, in: shape)
-                .overlay(
-                    shape.stroke(
-                        Color(nsColor: .separatorColor).opacity(0.45),
-                        lineWidth: 1
-                    )
-                )
-        }
+        content.foxPanel(16)
     }
 }
 
@@ -9330,7 +9354,7 @@ private struct ProfileMetricCard: View {
         title = metric.title
         value = metric.value
         unit = metric.unit
-        tint = .accentColor
+        tint = FoxStyle.orange
     }
 
     var body: some View {

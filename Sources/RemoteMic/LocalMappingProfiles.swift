@@ -165,85 +165,129 @@ struct LocalProfilesView: View {
     let edit: (UUID) -> Void
     @State private var pendingDelete: LocalMappingProfiles.Profile?
     @State private var name = ""
+    @State private var creating = false
     @State private var invalidName = false
+    @State private var hovered: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let scope = store.scope(device)
-        Form {
-            Section {
-                Toggle("local.profiles.automatic", isOn: Binding(
-                    get: { scope.automatic },
-                    set: { value in store.update(device) { $0.automatic = value } }
-                ))
-                if scope.automatic {
-                    Text("local.profiles.fallback").foregroundStyle(.secondary)
-                } else {
-                    Picker("local.profiles.manual", selection: Binding(
-                        get: { scope.manual },
-                        set: { id in store.update(device) { $0.manual = id } }
-                    )) {
-                        Text("button_mapping.base_profile").tag(nil as UUID?)
-                        ForEach(scope.profiles) { Text($0.name).tag(Optional($0.id)) }
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text("local.profiles.title").font(.system(size: 23, weight: .bold))
+                if let remoteName { Text(remoteName).foregroundStyle(.secondary) }
+                Spacer()
+                Button { creating = true } label: { Label("fox.new_plan", systemImage: "plus") }
+                    .buttonStyle(FoxButton(prominent: true))
+            }
+            if store.readOnly { Text("local.storage.unreadable").foregroundStyle(.red) }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    FoxTile(symbol: "macwindow.on.rectangle", color: .purple)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("local.profiles.automatic").font(.headline)
+                        Text("local.profiles.fallback").font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("fox.auto", isOn: Binding(get: { scope.automatic }, set: { value in
+                        store.update(device) { $0.automatic = value }
+                    })).labelsHidden().toggleStyle(.switch)
+                }
+                Divider()
+                HStack {
+                    Text("local.profiles.manual").fontWeight(.medium)
+                    Spacer()
+                    if scope.automatic {
+                        if let id = store.active(device), let profile = store.profile(id) {
+                            Text(profile.name).foregroundStyle(FoxStyle.accent)
+                        } else { Text("button_mapping.base_profile").foregroundStyle(FoxStyle.accent) }
+                    } else {
+                        Picker("fox.manual", selection: Binding(get: { scope.manual }, set: { id in
+                            store.update(device) { $0.manual = id }
+                        })) {
+                            Text("button_mapping.base_profile").tag(nil as UUID?)
+                            ForEach(scope.profiles) { Text($0.name).tag(Optional($0.id)) }
+                        }.labelsHidden().fixedSize()
                     }
                 }
-            } header: {
-                HStack {
-                    Text("local.profiles.title").font(.title2.bold())
-                    if let remoteName { Text(remoteName).foregroundStyle(.secondary) }
-                }
-            } footer: {
-                Text("local.profiles.help")
+            }.foxPanel()
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(scope.profiles) { profile in profileRow(profile) }
+                    Text("local.profiles.help").foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                }.padding(2)
             }
-            Section {
+        }.padding(.horizontal, 30).padding(.vertical, 16).disabled(store.readOnly)
+        .sheet(isPresented: $creating, onDismiss: { invalidName = false; name = "" }) {
+            VStack(alignment: .leading, spacing: 15) {
+                Text("fox.new_plan").font(.title2.bold())
+                TextField("local.profiles.name", text: $name).textFieldStyle(.roundedBorder)
+                if invalidName { Text("local.profiles.invalid").foregroundStyle(.red) }
                 HStack {
-                    TextField("local.profiles.name", text: $name).textFieldStyle(.roundedBorder)
+                    Spacer()
+                    Button("common.action.cancel") { creating = false }.keyboardShortcut(.cancelAction)
                     Button("local.profiles.new") {
                         store.editingDevice = device
                         guard let id = store.create(name: name) else { invalidName = true; return }
-                        name = ""
-                        invalidName = false
+                        creating = false
                         edit(id)
-                    }
+                    }.keyboardShortcut(.defaultAction)
                 }
-                if invalidName { Text("local.profiles.invalid").foregroundStyle(.red) }
-                if store.readOnly { Text("local.storage.unreadable").foregroundStyle(.red) }
-            }
-            ForEach(scope.profiles) { profile in
-                Section {
-                    HStack {
-                        Text(profile.name).font(.headline)
-                        Spacer()
-                        Button("local.profiles.edit") { edit(profile.id) }
-                        Button("local.profiles.assign") {
-                            choose? { store.assign($0, to: profile.id, device: device) }
-                        }
-                        Button(role: .destructive) { pendingDelete = profile } label: {
-                            Image(systemName: "trash")
-                        }
-                    }
-                    ForEach(profile.applications, id: \.self) { bundle in
-                        HStack {
-                            Text(bundle)
-                            Spacer()
-                            Button("local.profiles.unassign") {
-                                store.assign(bundle, to: nil, device: device)
-                            }
-                        }
-                    }
-                }
-            }
+            }.padding(24).frame(width: 380)
         }
-        .formStyle(.grouped)
         .onChange(of: device) { _ in
             pendingDelete = nil
-            name = ""
-            invalidName = false
+            creating = false
         }
         .confirmationDialog("local.profiles.delete", isPresented: Binding(
-            get: { pendingDelete != nil },
-            set: { if !$0 { pendingDelete = nil } }
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
         ), presenting: pendingDelete) { item in
             Button("local.delete", role: .destructive) { store.remove(item.id) }
         }
+    }
+
+    private func profileRow(_ profile: LocalMappingProfiles.Profile) -> some View {
+        let active = store.active(device) == profile.id
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                FoxTile(symbol: "square.3.layers.3d", color: active ? FoxStyle.orange : .secondary)
+                Text(profile.name).font(.headline).lineLimit(1)
+                if active {
+                    Label("fox.active", systemImage: "checkmark").foregroundStyle(FoxStyle.accent).font(.caption)
+                } else if !store.scope(device).automatic {
+                    Button("fox.enable") { store.update(device) { $0.manual = profile.id } }.buttonStyle(.link)
+                }
+                Spacer()
+                Button("local.profiles.edit") { edit(profile.id) }.buttonStyle(FoxButton())
+                Button { choose? { store.assign($0, to: profile.id, device: device) } } label: {
+                    Label("local.profiles.assign", systemImage: "plus")
+                }.buttonStyle(FoxButton()).disabled(choose == nil)
+                Button(role: .destructive) { pendingDelete = profile } label: { Image(systemName: "trash") }
+                    .buttonStyle(.plain).help("local.delete")
+            }
+            if profile.applications.isEmpty {
+                Text("fox.no_apps").foregroundStyle(.secondary).font(.callout)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 148))]) {
+                    ForEach(profile.applications, id: \.self) { bundle in
+                        HStack {
+                            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                                    .resizable().frame(width: 30, height: 30)
+                                    .scaleEffect(hovered == bundle && !reduceMotion ? 1.15 : 1)
+                                    .animation(.easeOut(duration: 0.14), value: hovered)
+                                Text(url.deletingPathExtension().lastPathComponent)
+                            } else { Text(bundle) }
+                            Spacer()
+                            Button { store.assign(bundle, to: nil, device: device) } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }.buttonStyle(.plain).help("local.profiles.unassign")
+                        }.lineLimit(1).padding(8).background(FoxStyle.secondary, in: RoundedRectangle(cornerRadius: 10))
+                            .onHover { hovered = $0 ? bundle : nil }.help(bundle)
+                    }
+                }
+            }
+        }.foxPanel(16)
     }
 }

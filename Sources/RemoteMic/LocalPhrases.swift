@@ -238,79 +238,140 @@ private struct PhrasePad: View {
 struct LocalPhraseEditor: View {
     @ObservedObject var store: LocalPhrases
     let onReturn: () -> Void
-    @State private var key: RemoteButton = .ok
+    @EnvironmentObject private var localization: LocalizationStore
     @State private var draft = PhraseLibrary.Item(title: "", text: "")
+    @State private var editing = false
     @State private var confirming = false
+    @State private var search = ""
+    @State private var assigned = false
+    @State private var copied: UUID?
+
+    private var filtered: [PhraseLibrary.Item] {
+        store.library.items.filter { item in
+            (!assigned || store.library.assignments.values.contains(item.id)) &&
+            (search.isEmpty || item.title.localizedCaseInsensitiveContains(search)
+                || item.text.localizedCaseInsensitiveContains(search))
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
-                Button(action: onReturn) { Label("local.back", systemImage: "chevron.left") }
-                Text("common_phrases.adjust").font(.title2.bold())
+                Text("common_phrases.title").font(.system(size: 23, weight: .bold))
+                Spacer()
+                Button { _ = store.open(source: "settings_example", preview: true) } label: {
+                    Label("fox.preview", systemImage: "eye")
+                }.buttonStyle(FoxButton())
+                Button {
+                    draft = .init(title: "", text: "")
+                    editing = true
+                } label: { Label("local.phrases.new", systemImage: "plus") }
+                    .buttonStyle(FoxButton(prominent: true)).disabled(store.readOnly)
             }
             if store.readOnly { Text("local.storage.unreadable").foregroundStyle(.red) }
-            HStack(alignment: .top, spacing: 16) {
-                VStack {
-                    PhrasePad(library: store.library, selection: key) {
-                        key = $0
-                        draft = store.library.item(key) ?? .init(title: "", text: "")
+            HStack(spacing: 14) {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("fox.phrases_search", text: $search).textFieldStyle(.plain)
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain)
                     }
-                    Text("local.phrases.assign").foregroundStyle(.secondary).frame(width: 260)
-                }.padding(.top, 12)
-                List {
-                    ForEach(store.library.items) { item in
-                        Button {
-                            draft = item
-                            store.update { $0.assignments[key.rawValue] = item.id }
-                        } label: {
-                            HStack {
-                                Text(item.title).lineLimit(1).fontWeight(.medium)
-                                Spacer()
-                                if item.id == draft.id { Image(systemName: "checkmark") }
-                            }.padding(9)
-                                .background(draft.id == item.id ? Color.accentColor.opacity(0.14) : .clear,
-                                            in: RoundedRectangle(cornerRadius: 8))
-                                .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                    }
-                    .onMove { offsets, index in
-                        store.update { $0.items.move(fromOffsets: offsets, toOffset: index) }
-                    }
-                }.listStyle(.plain).frame(minWidth: 130)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(.quaternary))
-                VStack(alignment: .leading, spacing: 12) {
-                    Button("local.phrases.new") { draft = .init(title: "", text: "") }
-                    TextField("local.phrases.title", text: $draft.title).textFieldStyle(.roundedBorder)
-                    TextEditor(text: $draft.text).frame(minHeight: 96)
-                        .padding(6)
-                        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
-                    HStack {
-                        Button("local.delete", role: .destructive) { confirming = true }
-                            .disabled(!store.library.items.contains { $0.id == draft.id })
-                        Spacer()
-                        Button("local.phrases.save") {
-                            store.update { library in
-                                if let index = library.items.firstIndex(where: { $0.id == draft.id }) {
-                                    library.items[index] = draft
-                                } else { library.items.append(draft) }
-                                library.assignments[key.rawValue] = draft.id
-                            }
-                        }.buttonStyle(.borderedProminent)
-                        .disabled([draft.title, draft.text].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-                    }
-                }.frame(minWidth: 190)
-            }.disabled(store.readOnly).frame(maxHeight: 380)
-            Spacer(minLength: 0)
-        }
-        .padding(24)
-        .onAppear { if let item = store.library.item(key) { draft = item } }
-        .confirmationDialog("local.phrases.delete", isPresented: $confirming) {
-            Button("local.delete", role: .destructive) {
-                store.update { $0.remove(draft.id) }
-                draft = .init(title: "", text: "")
+                }.padding(11).background(FoxStyle.secondary, in: RoundedRectangle(cornerRadius: 10))
+                Picker("", selection: $assigned) {
+                    Text("fox.all").tag(false)
+                    Text("fox.assigned").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 170)
             }
+            ScrollView {
+                if filtered.isEmpty {
+                    Label("fox.no_match", systemImage: "text.bubble").foregroundStyle(.secondary).padding(40)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 306), spacing: 14)], spacing: 14) {
+                    ForEach(filtered) { item in card(item) }
+                }.padding(2)
+            }
+            Button(action: onReturn) { Label("button_mapping.page.title", systemImage: "keyboard") }
+                .buttonStyle(.plain).foregroundStyle(FoxStyle.accent)
+        }.padding(.horizontal, 30).padding(.vertical, 16)
+        .sheet(isPresented: $editing) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("common_phrases.editor").font(.title2.bold())
+                TextField("local.phrases.title", text: $draft.title).textFieldStyle(.roundedBorder)
+                TextEditor(text: $draft.text).padding(8).frame(height: 140)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(FoxStyle.border))
+                HStack {
+                    Spacer()
+                    Button("common.action.cancel") { editing = false }.keyboardShortcut(.cancelAction)
+                    Button("fox.save") {
+                        store.update { library in
+                            if let index = library.items.firstIndex(where: { $0.id == draft.id }) {
+                                library.items[index] = draft
+                            } else { library.items.insert(draft, at: 0) }
+                        }
+                        editing = false
+                        search = ""
+                        assigned = false
+                    }.keyboardShortcut(.defaultAction)
+                    .disabled([draft.title, draft.text].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                }
+            }.padding(24).frame(width: 424)
         }
+        .confirmationDialog("local.phrases.delete", isPresented: $confirming) {
+            Button("local.delete", role: .destructive) { store.update { $0.remove(draft.id) } }
+        }
+        .task(id: copied) {
+            guard copied != nil else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { copied = nil }
+        }
+    }
+
+    private func card(_ item: PhraseLibrary.Item) -> some View {
+        let keys = PhraseLibrary.keys.filter { store.library.item($0)?.id == item.id }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: "quote.opening").foregroundStyle(FoxStyle.accent)
+                Text(item.title).font(.headline).lineLimit(1)
+                Spacer()
+                Menu {
+                    Button("fox.edit") { draft = item; editing = true }
+                    if let index = store.library.items.firstIndex(where: { $0.id == item.id }) {
+                        Button("common_phrases.move_up") { store.update { $0.items.swapAt(index, index - 1) } }
+                            .disabled(index == 0)
+                        Button("common_phrases.move_down") { store.update { $0.items.swapAt(index, index + 1) } }
+                            .disabled(index + 1 == store.library.items.count)
+                    }
+                    Divider()
+                    Button("local.delete", role: .destructive) { draft = item; confirming = true }
+                } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(store.readOnly)
+            }
+            Text(item.text).lineLimit(2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 38, alignment: .topLeading).help(item.text)
+            HStack {
+                Menu {
+                    ForEach(PhraseLibrary.keys, id: \.rawValue) { key in
+                        Button {
+                            store.update { $0.assignments[key.rawValue] = keys.contains(key) ? nil : item.id }
+                        } label: {
+                            Label(key.displayName(using: localization), systemImage: keys.contains(key) ? "checkmark" : key.systemImage)
+                        }
+                    }
+                } label: {
+                    if keys.isEmpty { Label("fox.bind", systemImage: "plus.circle") }
+                    else {
+                        HStack { ForEach(keys, id: \.rawValue) { Image(systemName: $0.systemImage) } }
+                    }
+                }.menuStyle(.borderlessButton).fixedSize().foregroundStyle(FoxStyle.accent).disabled(store.readOnly)
+                Spacer()
+                Button { draft = item; editing = true } label: { Image(systemName: "pencil") }
+                    .disabled(store.readOnly).help("fox.edit")
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(item.text, forType: .string)
+                    copied = item.id
+                } label: { Image(systemName: copied == item.id ? "checkmark" : "doc.on.doc") }.help("fox.copy")
+            }.buttonStyle(.plain)
+        }.foxPanel(17)
     }
 }

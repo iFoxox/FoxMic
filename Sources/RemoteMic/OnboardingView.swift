@@ -99,6 +99,7 @@ struct OnboardingView: View {
     @ObservedObject private var settings: AppSettings
     @EnvironmentObject private var localization: LocalizationStore
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("fox.appearance") private var foxAppearance = "system"
     private let completeRuntimeReadyOverride: Bool?
     private let systemFunctionKeyAvailableOverride: Bool?
     private let voiceToolAvailabilityOverride: [OnboardingVoiceTool: OnboardingVoiceToolAvailability]?
@@ -155,6 +156,9 @@ struct OnboardingView: View {
     @State private var voiceTranscriptDeadlineToken = UUID()
     @State private var suppressConnectedPhysicalRemoteAutoRouteOnce = false
     @State private var isCapturingVoiceShortcut = false
+    @State private var phoneWasEnabled = false
+    @State private var webWasEnabled = false
+    private let onReturn: (OnboardingOrigin) -> Void
     @State private var shortcutCaptureErrorKey: String?
     @State private var showAlternativeControlSources = false
     @State private var secureInputActive: Bool?
@@ -188,9 +192,11 @@ struct OnboardingView: View {
         interactionProbe: OnboardingInteractionProbe? = nil,
         siriRemoteComponentInstalledOverride: Bool? = nil,
         permissionRefreshInForegroundOverride: Bool? = nil,
-        initialPhoneAppInstalled: Bool = false
+        initialPhoneAppInstalled: Bool = false,
+        onReturn: @escaping (OnboardingOrigin) -> Void = { _ in }
     ) {
         self.model = model
+        self.onReturn = onReturn
         membershipFeature = model.membershipFeature
         settings = model.settings
         self.completeRuntimeReadyOverride = completeRuntimeReadyOverride
@@ -253,6 +259,9 @@ struct OnboardingView: View {
             }
         }
             .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+            .tint(FoxStyle.orange)
+            .accentColor(FoxStyle.orange)
+            .preferredColorScheme(foxAppearance == "system" ? nil : foxAppearance == "dark" ? .dark : .light)
             .environment(\.locale, localization.locale)
             .frame(minWidth: 980, minHeight: 732)
             // 引导图缩略图固定 220pt 高，竖版截图只剩几十 pt 宽。
@@ -282,6 +291,8 @@ struct OnboardingView: View {
     private var onboardingLifecycleEvents: some View {
         onboardingStyledLayout
             .onAppear {
+                phoneWasEnabled = model.isPhoneRemoteConnectionEnabled
+                webWasEnabled = model.webRemoteState.isEnabled
                 settings.beginOnboardingSiriRemoteTrial()
                 AppLogger.shared.write(
                     "ONBOARDING SIRI_REMOTE phase=availability " +
@@ -430,6 +441,7 @@ struct OnboardingView: View {
             }
         }
         .onChange(of: settings.onboardingStep) { step in
+            guard !settings.isOnboardingComplete else { return }
             prepareForStep(step)
         }
         .onChange(of: settings.onboardingVoiceTool) { _ in
@@ -513,6 +525,35 @@ struct OnboardingView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                if let origin = settings.onboardingOrigin {
+                    let key = origin == .connection
+                        ? "onboarding.action.return_connection" : "onboarding.action.return_settings"
+                    onboardingActionButton(id: "cancel") {
+                        if let destination = model.cancelOnboardingRestart(
+                            phoneWasEnabled: phoneWasEnabled, webWasEnabled: webWasEnabled
+                        ) {
+                            onReturn(destination)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "chevron.left")
+                            Text(verbatim: localization.text(key))
+                        }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(isCommunityHelpPresented || isMembershipPresented ||
+                        zoomedGuideImageResourceName != nil || isCapturingVoiceShortcut ||
+                        model.activeVoiceSource != nil)
+                    .accessibilityIdentifier("onboarding.cancel")
+                    .padding(.leading, 28)
+                }
+            }
 
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
@@ -572,7 +613,7 @@ struct OnboardingView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Link(destination: AppLinks.githubRepository) {
+                    onboardingLink(id: "community-help", destination: AppLinks.githubRepository) {
                         Label(localization.text("community.help.entry"), systemImage: "book")
                             .font(.system(size: 12))
                     }
@@ -2821,6 +2862,13 @@ struct OnboardingView: View {
                 )
                 .ignoresSafeArea()
 
+                if settings.onboardingStep == .welcome {
+                    Image(nsImage: colorScheme == .dark ? FoxLandscape.dusk : FoxLandscape.day)
+                        .resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height * 0.53)
+                        .clipped().mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .center))
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
+
                 Circle()
                     .fill(rightPaneHighlightColor)
                     .frame(width: 360, height: 360)
@@ -2864,12 +2912,10 @@ struct OnboardingView: View {
                 .resizable()
                 .frame(width: 118, height: 118)
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
-            Image(systemName: "waveform")
-                .font(.system(size: 72, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-                Text(verbatim: localization.text("onboarding.illustration.tagline"))
+            Text(verbatim: localization.text("onboarding.illustration.tagline"))
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.secondary)
+            Color.clear.frame(height: 110)
         }
     }
 
@@ -3268,8 +3314,8 @@ struct OnboardingView: View {
             ]
         }
         return [
-            Color(red: 0.91, green: 0.96, blue: 1.0),
-            Color(red: 0.97, green: 0.98, blue: 1.0)
+            Color(red: 1.0, green: 0.95, blue: 0.90),
+            Color(red: 1.0, green: 0.98, blue: 0.96)
         ]
     }
 
