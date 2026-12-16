@@ -205,6 +205,7 @@ struct RemoteDeviceCard: View {
     let modelName: String
     let systemName: String
     let status: RemoteDeviceCardStatus
+    var voiceStatusKey: String? = nil
     let statusDetail: String
     /// Screenshot fixtures can pin the presented state; production passes nil.
     let statusDisplayOverride: RemoteDeviceCardStatusDisplay?
@@ -263,10 +264,12 @@ struct RemoteDeviceCard: View {
             HStack(spacing: 6) {
                 RemoteDeviceCardStatusReadout(
                     observed: status,
+                    voiceStatusKey: voiceStatusKey,
                     displayOverride: statusDisplayOverride,
-                    settlesTransientStatus: settlesTransientStatus,
+                    settlesTransientStatus: settlesTransientStatus && voiceStatusKey == nil,
                     onSelect: onSelect
                 )
+                .id(voiceStatusKey)
                 Spacer(minLength: 0)
                 if let voiceRecoveryTitle {
                     Button(voiceRecoveryTitle, action: onRecoverVoice)
@@ -350,6 +353,7 @@ struct RemoteDeviceCard: View {
 
 private struct RemoteDeviceCardStatusReadout: View {
     let observed: RemoteDeviceCardStatus
+    let voiceStatusKey: String?
     let displayOverride: RemoteDeviceCardStatusDisplay?
     let settlesTransientStatus: Bool
     let onSelect: () -> Void
@@ -359,11 +363,13 @@ private struct RemoteDeviceCardStatusReadout: View {
 
     init(
         observed: RemoteDeviceCardStatus,
+        voiceStatusKey: String?,
         displayOverride: RemoteDeviceCardStatusDisplay?,
         settlesTransientStatus: Bool,
         onSelect: @escaping () -> Void
     ) {
         self.observed = observed
+        self.voiceStatusKey = voiceStatusKey
         self.displayOverride = displayOverride
         self.settlesTransientStatus = settlesTransientStatus
         self.onSelect = onSelect
@@ -389,7 +395,7 @@ private struct RemoteDeviceCardStatusReadout: View {
             } else {
                 Circle().fill(display.status.color).frame(width: 4, height: 4)
             }
-            Text(LocalizedStringKey(presentedStatus.message.key))
+            Text(LocalizedStringKey(voiceStatusKey ?? presentedStatus.message.key))
                 .foregroundStyle(presentationColor)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onSelect)

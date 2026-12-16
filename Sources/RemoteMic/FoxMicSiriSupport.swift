@@ -23,26 +23,6 @@ enum FoxMicSiriSupport {
         return files.isExecutableFile(atPath: root.appendingPathComponent("Helpers/FoxMicAppleRemoteAudioCapture").path)
             && files.isReadableFile(atPath: root.appendingPathComponent("Frameworks/libopus.0.dylib").path)
     }
-
-    static func message(_ status: String) -> String {
-        switch status {
-        case "ready", "capturing": return "local.siri.ready"
-        case "waiting_for_remote": return "local.siri.waiting"
-        case "disabled": return "local.siri.disabled"
-        case "starting", "preparing_hci", "ipc_ready": return "local.siri.starting"
-        case "authorizing": return "local.siri.authorizing"
-        case "unavailable:hci_voice_tracing_disabled": return "local.siri.profile"
-        case "unavailable:authorization_service_pending": return "local.siri.service.pending"
-        case "unavailable:hci_service_missing": return "local.siri.service.missing"
-        case "unavailable:packet_stream_authorization_timed_out": return "local.siri.timeout"
-        case "unavailable:multiple_remotes": return "local.siri.multiple"
-        case "unavailable:opus_decoder_missing", "unavailable:helper_missing",
-             "unavailable:helper_start_failed": return "local.siri.missing"
-        case let value where value.contains("authorization_rule_"): return "local.siri.conflict"
-        case let value where value.contains("authorization_"): return "local.siri.authorize"
-        default: return "local.siri.failed"
-        }
-    }
 }
 
 struct FoxMicSiriPanel: View {
@@ -56,7 +36,7 @@ struct FoxMicSiriPanel: View {
 
     private var busy: Bool {
         working || model.isStreaming || model.activePhysicalVoiceControlSource == .siriRemote
-            || model.siriRemoteAudioStatus == "authorizing"
+            || model.siriVoiceStatus.isPreparing
     }
 
     var body: some View {
@@ -70,7 +50,7 @@ struct FoxMicSiriPanel: View {
                 Text("local.siri.privacy").foregroundStyle(.secondary)
             }
             if settings.siriRemoteEnabled {
-                let key = FoxMicSiriSupport.message(model.siriRemoteAudioStatus)
+                let key = model.siriVoiceStatus.detailKey
                 Text(localization.text(key))
                     .fixedSize(horizontal: false, vertical: true)
                 if key == "local.siri.profile" {

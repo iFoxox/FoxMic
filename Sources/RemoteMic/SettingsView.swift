@@ -1580,7 +1580,7 @@ struct SettingsView: View {
 
 #if LOCAL_SIRI_REMOTE
     private var localSiriStatus: String {
-        localization.text(FoxMicSiriSupport.message(model.siriRemoteAudioStatus))
+        localization.text(model.siriVoiceStatus.detailKey)
     }
 #elseif SAYALL_SIRI_REMOTE_ENABLED
     /// Upgrade users can have the App without the optional PKG component.
@@ -1900,15 +1900,7 @@ struct SettingsView: View {
                             text: model.connectionStatusText(using: localization),
                             tint: connectionTint
                         )
-                        connectionStatusLine(
-                            symbol: "waveform",
-                            text: localization.text(
-                                model.isStreaming
-                                    ? "connection.status.voice_streaming"
-                                    : "connection.status.voice_ready"
-                            ),
-                            tint: model.isStreaming ? .orange : .blue
-                        )
+                        connectionVoiceLine(for: profile)
                         connectionStatusLine(
                             symbol: "mic.fill",
                             text: model.voiceShortcutStatus.text(using: localization),
@@ -2084,13 +2076,31 @@ struct SettingsView: View {
         }
     }
 
+    private func connectionVoiceLine(for profile: RemoteDeviceProfile) -> some View {
+        #if LOCAL_SIRI_REMOTE
+        if profile.model.isAppleSiriRemote {
+            let voice = model.siriVoiceStatus
+            return connectionStatusLine(
+                symbol: "waveform", text: localSiriStatus,
+                tint: voice.isPreparing || voice.streaming ? .orange :
+                    (voice.status == "ready" && voice.outputReady ? .blue : .secondary)
+            )
+        }
+        #endif
+        return connectionStatusLine(
+            symbol: "waveform",
+            text: localization.text(model.isStreaming ? "connection.status.voice_streaming" : "connection.status.voice_ready"),
+            tint: model.isStreaming ? .orange : .blue
+        )
+    }
+
     private func connectionStatusLine(symbol: String, text: String, tint: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: symbol)
                 .foregroundStyle(tint)
                 .frame(width: 18)
             Text(text)
-                .font(.caption)
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -4298,7 +4308,15 @@ struct SettingsView: View {
         let status = model.remoteCardStatus(for: profile, history: history)
         let recovering = status == .connecting
         let appleNeedsEnable = profile.model.isAppleSiriRemote && model.siriRemoteActivationNeeded
-        let canRecoverVoice = !appleNeedsEnable && model.remoteCardCanRecoverAudio(
+        #if LOCAL_SIRI_REMOTE
+        let voiceKey = connected && profile.model.isAppleSiriRemote && (status == .checking || status == .voiceFailed)
+            ? model.siriVoiceStatus.cardKey : nil
+        let enableKey = settings.siriRemoteEnabled ? "local.siri.retry" : "siri_remote.activation.enable"
+        #else
+        let voiceKey: String? = nil
+        let enableKey = "siri_remote.activation.enable"
+        #endif
+        let canRecoverVoice = !appleNeedsEnable && voiceKey == nil && model.remoteCardCanRecoverAudio(
             for: profile,
             status: status,
             history: history
@@ -4308,14 +4326,15 @@ struct SettingsView: View {
         return RemoteDeviceCard(
             modelName: remoteModelName(profile), systemName: remoteSystemName(profile),
             status: status,
-            statusDetail: localization.text("remote.card.detail.\(status.rawValue)"),
+            voiceStatusKey: voiceKey,
+            statusDetail: localization.text(voiceKey ?? "remote.card.detail.\(status.rawValue)"),
             statusDisplayOverride: model.remoteCardStatusDisplayOverride(for: profile.id),
             settlesTransientStatus: !history && !SettingsVisualRenderingPolicy.isScreenshotHarness,
             selected: !history && settings.selectedRemoteProfileID == profile.id,
             batteryLevel: level, powerState: power,
             showsBattery: connected && (level != nil || power == .charging || power == .externalPower)
                 && RemoteBatteryPresentationPolicy.shouldShowBattery(model: profile.model, level: level, powerState: power),
-            enableTitle: appleNeedsEnable ? localization.text("siri_remote.activation.enable") : nil,
+            enableTitle: appleNeedsEnable ? localization.text(enableKey) : nil,
             membershipTitle: requiresSiriRemoteMembership(for: profile) ? localization.text("remote.card.open_membership") : nil,
             voiceRecoveryTitle: canRecoverVoice ? localization.text("remote.card.recover_voice") : nil,
             voiceRecoveryHelp: canRecoverVoice ? localization.text("remote.card.recover_voice.help") : nil,

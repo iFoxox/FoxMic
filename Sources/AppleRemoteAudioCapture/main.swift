@@ -65,7 +65,7 @@ enum AppleRemoteAudioCaptureMain {
                 case .profileRequired:
                     FileHandle.standardOutput.write(Data("PROBE_RESULT profile_required\n".utf8))
                     exit(3)
-                case .authorizing:
+                case .authorizing, .awaitingStream:
                     FileHandle.standardOutput.write(Data("PROBE_RESULT unexpected_authorizing\n".utf8))
                     exit(4)
                 case .stopped:
@@ -137,6 +137,8 @@ enum AppleRemoteAudioCaptureMain {
                     packetLoggerProbe?.requestAuthorization()
                 case .authorizing:
                     FileHandle.standardOutput.write(Data("AUDIO_PROBE_STATE authorizing\n".utf8))
+                case .awaitingStream:
+                    FileHandle.standardOutput.write(Data("AUDIO_PROBE_STATE awaiting_stream\n".utf8))
                 case .authorized:
                     guard !audioProbeStarted else { return }
                     audioProbeStarted = true

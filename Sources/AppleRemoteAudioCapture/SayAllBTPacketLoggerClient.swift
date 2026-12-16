@@ -11,6 +11,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         case connecting
         case requiresAuthorization
         case authorizing
+        case awaitingStream
         case authorized
         case profileRequired
         case stopped
@@ -31,6 +32,8 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         case connectionInvalid
         case connectionTimedOut
         case authorizationTimedOut
+        case authorizationRejected
+        case authorizationConfirmationTimedOut
         case malformedMessage(count: Int, hasRequiresAuthorization: Bool, hasPacket: Bool)
         case malformedPacket
         case trafficLimitExceeded
@@ -43,6 +46,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             case .authorizationRuleOwnedByAnotherClient: return "authorization_rule_owned_by_another_client"
             case .authorizationRuleRegistration(let status): return "authorization_rule_registration_\(status)"
             case .authorizationRuleSealFailed: return "authorization_rule_seal_failed"
+            case .authorizationDenied(errAuthorizationCanceled): return "authorization_cancelled"
             case .authorizationDenied(let status): return "authorization_denied_\(status)"
             case .authorizationExternalForm(let status): return "authorization_external_form_\(status)"
             case .authorizationAlreadyAttempted: return "authorization_already_attempted"
@@ -50,6 +54,8 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             case .connectionInvalid: return "connection_invalid"
             case .connectionTimedOut: return "connection_timed_out"
             case .authorizationTimedOut: return "authorization_timed_out"
+            case .authorizationRejected: return "authorization_rejected"
+            case .authorizationConfirmationTimedOut: return "authorization_confirmation_timed_out"
             case .malformedMessage(let count, let hasRequiresAuthorization, let hasPacket):
                 return "malformed_message_count_\(count)_requires_\(hasRequiresAuthorization)_packet_\(hasPacket)"
             case .malformedPacket: return "malformed_packet"
@@ -63,6 +69,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         case connecting
         case waitingForAuthorization
         case authorizing
+        case awaitingStream
         case streaming
     }
 
@@ -105,7 +112,6 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     private var authorization: AuthorizationRef?
     private var createdAuthorizationRule = false
     private var authorizationAttempted = false
-    private var authorizationSubmitted = false
     private var didEmitAuthorized = false
     private var trafficWindowStartedAt: UInt64 = 0
     private var trafficBytes = 0
@@ -158,7 +164,6 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         generation &+= 1
         let activeGeneration = generation
         authorizationAttempted = false
-        authorizationSubmitted = false
         didEmitAuthorized = false
         resetTrafficBudget()
         state = .connecting
@@ -272,8 +277,13 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             fail(.connectionInvalid)
             return
         }
-        authorizationSubmitted = true
+        state = .awaitingStream
         send(message, over: connection, generation: resultGeneration)
+        emit(.awaitingStream)
+        stateQueue.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.generation == resultGeneration, self.state == .awaitingStream else { return }
+            self.fail(.authorizationConfirmationTimedOut)
+        }
     }
 
     private func send(
@@ -331,12 +341,14 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
                 return
             }
             if xpc_bool_get_value(requiresAuthorization) {
-                if state == .waitingForAuthorization || state == .authorizing || state == .streaming {
+                if state == .awaitingStream || state == .streaming {
+                    fail(.authorizationRejected)
                     return
                 }
+                guard state == .connecting else { return }
                 state = .waitingForAuthorization
                 emit(.requiresAuthorization)
-            } else if state == .connecting || authorizationSubmitted {
+            } else if state == .connecting || state == .awaitingStream {
                 markAuthorized()
             }
             return
@@ -361,27 +373,12 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             emit(.profileRequired)
             return
         }
-        if state == .waitingForAuthorization || (state == .authorizing && !authorizationSubmitted) {
-            return
+        if state != .streaming {
+            // Early controller traffic is not evidence that the user granted access.
+            guard state == .awaitingStream || (state == .connecting && allowsPacketAsAuthorization),
+                  AppleRemoteXPCVoiceParser.isSupportedPacket(packet) else { return }
+            markAuthorized()
         }
-        guard state == .authorizing
-                || state == .streaming
-                || (state == .connecting && allowsPacketAsAuthorization) else {
-            if state == .connecting {
-                // Some macOS builds deliver one early controller packet before
-                // the authoritative RequiresAuth response. It is not proof of
-                // authorization; discard it and keep waiting for the daemon's
-                // explicit readiness state instead of tearing down the stream.
-                return
-            }
-            fail(.malformedMessage(
-                count: dictionaryCount,
-                hasRequiresAuthorization: false,
-                hasPacket: true
-            ))
-            return
-        }
-        markAuthorized()
         onPacket(packet)
     }
 
@@ -530,24 +527,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             return .failed(.authorizationRuleLookup(lookupStatus))
         }
 
-        let status = authorizationRight.withCString { rightName in
-            var item = AuthorizationItem(
-                name: rightName,
-                valueLength: 0,
-                value: nil,
-                flags: 0
-            )
-            return withUnsafeMutablePointer(to: &item) { pointer in
-                var rights = AuthorizationRights(count: 1, items: pointer)
-                return AuthorizationCopyRights(
-                    authorization,
-                    &rights,
-                    nil,
-                    [.interactionAllowed, .extendRights, .preAuthorize],
-                    nil
-                )
-            }
-        }
+        let status = FoxMicHCI.requestAccess(authorization)
         guard status == errAuthorizationSuccess else {
             release(.init(reference: authorization, createdRule: createdRule))
             return .failed(.authorizationDenied(status))

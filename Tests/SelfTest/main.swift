@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import IOKit.hidsystem
+import Security
 
 private var passed = 0
 private var failed = 0
@@ -678,6 +679,36 @@ var siriRemovals = 0
 check(siriLease.restore(read: { created }, remove: { siriRemovals += 1; return true }) &&
       siriLease.restore(read: { created }, remove: { siriRemovals += 1; return true }) &&
       siriRemovals == 1, "Siri seal and disconnect clean up exactly once")
+
+check(FoxMicHCI.accessFlags == [.interactionAllowed, .extendRights],
+      "Siri requests the actual right without partial or preauthorization flags")
+check(AppleRemoteXPCVoiceParser.isSupportedPacket(Data([0,0,0,9,0,0,0,0,0,0,0,0,1])),
+      "Siri confirmation accepts a complete PacketLogger record")
+check(AppleRemoteXPCVoiceParser.isSupportedPacket(Data([3,1,32,7,0,3,0,4,0,27,1,0])),
+      "Siri confirmation also accepts macOS live inbound ACL packets")
+check(!AppleRemoteXPCVoiceParser.isSupportedPacket(Data([3,1,32,7,0,3])),
+      "Siri confirmation ignores a truncated packet")
+for (status, card, detail, busy) in [
+    ("starting", "starting", "starting", true),
+    ("ipc_ready", "starting", "starting", true),
+    ("authorizing", "authorizing", "authorizing", true),
+    ("awaiting_stream", "confirming", "confirming", true),
+    ("unavailable:packet_stream_authorization_cancelled", "cancelled", "cancelled", false),
+    ("unavailable:packet_stream_authorization_rejected", "rejected", "rejected", false),
+    ("unavailable:packet_stream_authorization_timed_out", "authorization", "timeout", false),
+    ("unavailable:packet_stream_authorization_confirmation_timed_out", "timeout", "confirmation_timeout", false),
+    ("unavailable:authorization_user_action_required", "authorization", "authorize", false)
+] {
+    let voice = SiriVoiceStatus(status: status, outputReady: true, streaming: false)
+    check(voice.cardKey == "local.siri.card." + card && voice.detailKey == "local.siri." + detail &&
+          voice.isPreparing == busy, "Siri card and detail agree on \(status)")
+}
+check(SiriVoiceStatus(status: "ready", outputReady: false, streaming: false).detailKey == "local.siri.output_pending",
+      "Siri requires working output before advertising readiness")
+check(SiriVoiceStatus(status: "ready", outputReady: true, streaming: false).detailKey == "local.siri.ready",
+      "Siri shows ready after successful retry")
+check(SiriVoiceStatus(status: "ready", outputReady: true, streaming: true).detailKey == "connection.status.voice_streaming",
+      "Active Siri session shows recording")
 
 print("RESULT passed=\(passed) failed=\(failed)")
 if failed > 0 {

@@ -14,6 +14,8 @@ mkdir -p "${OUTPUT:h}"
 xcrun swiftc \
   "$ROOT/Sources/AppleRemoteHCIProtocol/AppleRemoteHCIProtocol.swift" \
   "$ROOT/Sources/AppleRemoteHCIProtocol/FoxMicHCI.swift" \
+  "$ROOT/Sources/RemoteMic/SiriVoiceStatus.swift" \
+  "$ROOT/Sources/AppleRemoteAudioCore/AppleRemoteXPCVoiceParser.swift" \
   "$ROOT/Sources/RemoteMic/ATVVProtocol.swift" \
   "$ROOT/Sources/RemoteMic/SystemAudioLifecycle.swift" \
   "$ROOT/Sources/RemoteMic/BluetoothLifecycle.swift" \

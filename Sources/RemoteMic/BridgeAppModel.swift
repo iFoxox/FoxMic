@@ -1239,6 +1239,16 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         logger: { AppLogger.shared.write($0) }
     )
     @Published private(set) var siriRemoteAudioStatus = "disabled"
+
+    var siriVoiceStatus: SiriVoiceStatus {
+        SiriVoiceStatus(
+            status: siriRemoteAudioStatus,
+            outputReady: !settings.selectedAudioDeviceUID.isEmpty &&
+                !audioStatus.key.contains("failed") && !audioStatus.key.contains("unavailable") &&
+                (audioStatus.key == "audio.output.current_format" || isAudioOutputReady),
+            streaming: isStreaming && activePhysicalVoiceControlSource == .siriRemote
+        )
+    }
     private let siriRemoteCursorFeedback = SiriRemoteCursorFeedbackController(
         logger: { AppLogger.shared.write($0) }
     )
@@ -9292,7 +9302,7 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         let buttonReadinessCached = remoteButtonReadiness[profile.id] != nil
         let appleConnected = connectedAppleRemoteProfileIDs.contains(profile.id)
         let bridgeState = bluetoothBridgeStateClass(profile.bluetoothIdentifier)
-        let siriAudioClass = siriRemoteAudioStatusClass(siriRemoteAudioStatus)
+        let siriAudioClass = siriRemoteAudioStatusClass
 
         func snapshot(
             status: RemoteDeviceCardStatus,
@@ -9394,6 +9404,12 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         if !voiceRequired {
             voice = .ready
             voiceReason = "voice_not_required"
+        } else if profile.model.isAppleSiriRemote && siriAudioClass == "preparing" {
+            voice = .checking
+            voiceReason = "apple_audio_preparing"
+        } else if profile.model.isAppleSiriRemote && siriAudioClass == "unavailable" {
+            voice = .failed
+            voiceReason = "apple_audio_unavailable"
         } else if settings.selectedAudioDeviceUID.isEmpty {
             voice = .failed
             voiceReason = "audio_selection_empty"
@@ -9419,12 +9435,6 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
             case "ready":
                 voice = .ready
                 voiceReason = "apple_audio_ready"
-            case "unavailable":
-                voice = .failed
-                voiceReason = "apple_audio_unavailable"
-            case "preparing":
-                voice = .checking
-                voiceReason = "apple_audio_preparing"
             default:
                 voice = .unknown
                 voiceReason = "apple_audio_unknown"
@@ -9481,10 +9491,10 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         #endif
     }
 
-    private func siriRemoteAudioStatusClass(_ status: String) -> String {
-        if status == "ready" { return "ready" }
-        if status.hasPrefix("unavailable:") { return "unavailable" }
-        if status.hasPrefix("preparing") { return "preparing" }
+    private var siriRemoteAudioStatusClass: String {
+        if siriRemoteAudioStatus == "ready" { return "ready" }
+        if siriRemoteAudioStatus.hasPrefix("unavailable:") { return "unavailable" }
+        if siriVoiceStatus.isPreparing { return "preparing" }
         return "unknown"
     }
 
@@ -9685,6 +9695,21 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         default: status = .connected
         }
         screenshotCardStatuses = [active: connectedRemoteProfileIDs.contains(active) ? status : .disconnected]
+        #if LOCAL_SIRI_REMOTE
+        if let phase = [
+            "apple-authorizing": "authorizing",
+            "apple-confirming": "awaiting_stream",
+            "apple-timeout": "unavailable:packet_stream_authorization_confirmation_timed_out",
+            "apple-ready": "ready"
+        ][scenario] {
+            connectedRemoteProfileIDs = [apple, xiaomi]
+            connectedAppleRemoteProfileIDs = [apple]
+            screenshotCardStatuses = [xiaomi: .connected]
+            settings.customMappingEnabled = false
+            siriRemoteAudioStatus = phase
+            screenshotSiriActivationNeeded = phase.hasPrefix("unavailable:")
+        }
+        #endif
         screenshotCardStatusDisplayOverrides = scenario == "verifying" && connectedRemoteProfileIDs.contains(active)
             ? [active: .verifyingConnection]
             : [:]
