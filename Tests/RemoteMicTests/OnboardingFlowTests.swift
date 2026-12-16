@@ -4191,6 +4191,27 @@ struct OnboardingFlowTests {
         #expect(!text.contains("无线麦已经连接成功"))
     }
 
+    @Test @MainActor func welcomeStartReceivesMouseClicks() throws {
+        let fixture = try OnboardingOffscreenFixture(step: .welcome)
+        defer { fixture.close() }
+        let window = fixture.window
+        // Exercise SwiftUI hit testing rather than calling the registered action directly.
+        // The primary button sits 48 pt from the left pane's trailing edge and 28 pt from the bottom.
+        let width = try #require(window.contentView?.bounds.width)
+        let center = NSPoint(x: width * 0.53 - 48 - 64, y: 28 + 14)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: center, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+            window.sendEvent(event)
+        }
+        fixture.settleLayout()
+        #expect(fixture.settings.onboardingStep == .remoteAvailability)
+    }
+
     @Test @MainActor func offscreenOnboardingRegistersAndDrivesEveryInteractiveControl() throws {
         func invoke(_ id: String, on fixture: OnboardingOffscreenFixture) {
             #expect(fixture.probe.actions[id] != nil, "missing action: \(id)")
