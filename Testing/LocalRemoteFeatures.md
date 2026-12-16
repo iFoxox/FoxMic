@@ -58,13 +58,14 @@ swift test --disable-keychain --filter 'LocalRemoteFeaturesTests|ButtonBindingCo
 3. 选择已安装的虚拟音频设备，例如 MiRemoteV 2ch，并让目标语音输入工具使用同一设备。本地 App 包不替用户安装驱动或更改系统默认音频设备。
 4. 按住 Siri 键说话，核对非零输入电平、首字和尾字。松键应停止；快速再次按下、断开重连后再试，确认会话不串音。未准备好时不得触发空听写。实际收音和上屏结果以这一轮实机测试为准。
 
-### FoxMic 1.0.0 构建 6 蓝牙授权回归（待实机验证）
+### FoxMic 1.0.0 构建 7 蓝牙授权回归（待实机验证）
 
 1. 保留已连接的小米遥控器，唤醒 A2540。打开「设备连接」→「设备与音频详情」，在左栏的 Siri Remote 区域点「重新连接」。卡片应显示「等待系统授权」，图下提示确认系统弹窗，小米卡片保持原状态。若上次授权失败，重新打开狐麦时应等手动重试。
 2. 在 macOS 弹窗取消，确认显示已取消且「重新连接」恢复可用。另一次等待超过 90 秒，确认授权超时。关闭过期弹窗后再试，旧会话结果不能让新会话显示就绪。
 3. 在保留旧授权记录的 Mac 上确认系统弹窗标题与正文均为狐麦或 FoxMic，中文正文应为「允许狐麦接收 Siri Remote 的蓝牙音频。」。若仍出现旧品牌，记录系统语言和文案，取消操作。管理员确认一次后，狐麦应无弹窗复核本次权限，然后进入「等待蓝牙确认」。系统立即确认时这一步可能一闪而过。若提示「蓝牙权限复核失败」或「蓝牙服务认证失败」，应停止本轮，不再要求反复认证。15 秒无响应时提示蓝牙确认超时。若系统要求诊断描述文件，按上方第 2 步处理。
 4. 选择有效输出后，蓝牙服务与音频助手都就绪才可提示按住 Siri 键。关闭输出时须提示检查输出。只用小米录音时，苹果遥控器下方不应显示正在收音。按上方第 4 步完成真机录音和文字检查。任意阶段误报就绪、重复弹窗、不能重试或实际无声都算失败。
-5. 只核对狐麦日志中的 `packet_stream` 阶段和失败原因。复核失败为 `authorization_not_retained`，此时不得出现该轮的 `authorization_submitted`。复核通过并提交时记录 `access_check=passed`，服务再次要求认证时为 `authorization_rejected`。服务确认后为 `ready`，助手单独的 `helper_status=ready` 不代表可录音。见[构建 5 现场记录与构建 6 验证边界](../Bugs/2026-12-16-foxmic-bluetooth-handoff.md)。
+5. 只核对狐麦日志中的 `packet_stream` 阶段和失败原因。需要授权时，先出现 `probe=closed`。复核失败为 `authorization_not_retained`，此时不得出现该轮的 `authorization_submitted`。复核通过后应只提交一次，记录 `access_check=passed handoff=fresh_connection`。服务再次要求认证时为 `authorization_rejected`，不自动重发。服务确认后为 `ready`，助手单独的 `helper_status=ready` 不代表可录音。
+6. 在弹窗出现时关闭本地 Siri Remote，再取消旧弹窗。重新启用后，本轮状态不得被上次的回复或计时器改变。核对小米遥控器仍能独立收音。见[构建 6 现场记录和构建 7 测试边界](../Bugs/2026-12-16-foxmic-bluetooth-connections.md)。
 
 ### FoxMic 1.0.0 授权服务与驱动
 

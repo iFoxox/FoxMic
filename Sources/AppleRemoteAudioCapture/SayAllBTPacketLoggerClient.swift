@@ -66,13 +66,41 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         }
     }
 
-    private enum State {
+    enum State {
         case stopped
         case connecting
         case waitingForAuthorization
         case authorizing
         case awaitingStream
         case streaming
+    }
+
+    struct Handshake {
+        enum Action { case requestAccess, accept, reject, ignore }
+        var state = State.stopped
+        private(set) var generation: UInt64 = 0
+
+        mutating func advance(to next: State) {
+            generation &+= 1
+            state = next
+        }
+
+        mutating func requirement(_ required: Bool, from source: UInt64) -> Action {
+            guard generation == source else { return .ignore }
+            switch (state, required) {
+            case (.connecting, true):
+                // Both an event and a request reply can arrive on the probe.
+                // Retire both before the system sheet opens, including its timer.
+                advance(to: .waitingForAuthorization)
+                return .requestAccess
+            case (.connecting, false), (.awaitingStream, false):
+                return .accept
+            case (.awaitingStream, true), (.streaming, true):
+                return .reject
+            default:
+                return .ignore
+            }
+        }
     }
 
     private enum MessageOrigin {
@@ -109,8 +137,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     private let onPacket: (Data) -> Void
     private let onEvent: (Event) -> Void
 
-    private var state = State.stopped
-    private var generation: UInt64 = 0
+    private var handshake = Handshake()
     private var connection: xpc_connection_t?
     private var authorization: AuthorizationRef?
     private var ruleRegistration: AuthorizationRef?
@@ -163,14 +190,22 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     }
 
     private func startOnQueue() {
-        guard state == .stopped else { return }
-        generation &+= 1
-        let activeGeneration = generation
+        guard handshake.state == .stopped else { return }
+        handshake.advance(to: .connecting)
+        let activeGeneration = handshake.generation
         authorizationAttempted = false
         didEmitAuthorized = false
         resetTrafficBudget()
-        state = .connecting
+        emit(.connecting)
+        openConnection(firstMessage: xpc_dictionary_create_empty(), generation: activeGeneration)
 
+        stateQueue.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.handshake.generation == activeGeneration, self.handshake.state == .connecting else { return }
+            self.fail(.connectionTimedOut)
+        }
+    }
+
+    private func openConnection(firstMessage: xpc_object_t, generation activeGeneration: UInt64) {
         let newConnection = Self.serviceName.withCString { serviceName in
             xpc_connection_create_mach_service(
                 serviceName,
@@ -182,30 +217,26 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         xpc_connection_set_event_handler(newConnection) { [weak self] object in
             self?.handle(object, origin: .connection, generation: activeGeneration)
         }
-        emit(.connecting)
         xpc_connection_activate(newConnection)
-        send(xpc_dictionary_create_empty(), over: newConnection, generation: activeGeneration)
-
-        stateQueue.asyncAfter(deadline: .now() + 5) { [weak self] in
-            guard let self, self.generation == activeGeneration, self.state == .connecting else { return }
-            self.fail(.connectionTimedOut)
+        xpc_connection_send_message_with_reply(newConnection, firstMessage, stateQueue) { [weak self] reply in
+            self?.handle(reply, origin: .requestReply, generation: activeGeneration)
         }
     }
 
     private func requestAuthorizationOnQueue() {
-        guard state == .waitingForAuthorization else { return }
+        guard handshake.state == .waitingForAuthorization else { return }
         guard !authorizationAttempted else {
             fail(.authorizationAlreadyAttempted)
             return
         }
         authorizationAttempted = true
-        state = .authorizing
-        let requestGeneration = generation
+        handshake.state = .authorizing
+        let requestGeneration = handshake.generation
         emit(.authorizing)
 
         Self.authorizationQueue.async { [weak self] in
             guard self?.stateQueue.sync(execute: {
-                self?.generation == requestGeneration && self?.state == .authorizing
+                self?.handshake.generation == requestGeneration && self?.handshake.state == .authorizing
             }) == true else { return }
             let result = Self.performAuthorizationRequest()
             guard let self else {
@@ -218,13 +249,13 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         }
 
         stateQueue.asyncAfter(deadline: .now() + 90) { [weak self] in
-            guard let self, self.generation == requestGeneration, self.state == .authorizing else { return }
+            guard let self, self.handshake.generation == requestGeneration, self.handshake.state == .authorizing else { return }
             self.fail(.authorizationTimedOut)
         }
     }
 
     private func handleAuthorizationResult(_ result: AuthorizationResult, generation resultGeneration: UInt64) {
-        guard generation == resultGeneration, state == .authorizing else {
+        guard handshake.generation == resultGeneration, handshake.state == .authorizing else {
             if case .granted(let grant) = result {
                 Self.release(grant)
             }
@@ -239,8 +270,8 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             sealAuthorizationRight { [weak self] sealed in
                 self?.stateQueue.async { [weak self] in
                     guard let self,
-                          self.generation == resultGeneration,
-                          self.state == .authorizing else {
+                          self.handshake.generation == resultGeneration,
+                          self.handshake.state == .authorizing else {
                         return
                     }
                     guard sealed else {
@@ -254,11 +285,16 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     }
 
     private func sendAuthorizationExternalForm(generation resultGeneration: UInt64) {
-        guard let authorization else {
+        guard let authorization, connection == nil else {
             fail(.connectionInvalid)
             return
         }
         var externalForm = AuthorizationExternalForm()
+        defer {
+            _ = withUnsafeMutableBytes(of: &externalForm) { bytes in
+                bytes.initializeMemory(as: UInt8.self, repeating: 0)
+            }
+        }
         let status = AuthorizationMakeExternalForm(authorization, &externalForm)
         guard status == errAuthorizationSuccess else {
             fail(.authorizationExternalForm(status))
@@ -273,29 +309,13 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
                 MemoryLayout<AuthorizationExternalForm>.size
             )
         }
-        _ = withUnsafeMutableBytes(of: &externalForm) { bytes in
-            bytes.initializeMemory(as: UInt8.self, repeating: 0)
-        }
-        guard let connection else {
-            fail(.connectionInvalid)
-            return
-        }
-        state = .awaitingStream
-        send(message, over: connection, generation: resultGeneration)
+        // The authenticated request is always the first message on its own connection.
+        handshake.state = .awaitingStream
+        openConnection(firstMessage: message, generation: resultGeneration)
         emit(.awaitingStream)
         stateQueue.asyncAfter(deadline: .now() + 15) { [weak self] in
-            guard let self, self.generation == resultGeneration, self.state == .awaitingStream else { return }
+            guard let self, self.handshake.generation == resultGeneration, self.handshake.state == .awaitingStream else { return }
             self.fail(.authorizationConfirmationTimedOut)
-        }
-    }
-
-    private func send(
-        _ message: xpc_object_t,
-        over connection: xpc_connection_t,
-        generation requestGeneration: UInt64
-    ) {
-        xpc_connection_send_message_with_reply(connection, message, stateQueue) { [weak self] reply in
-            self?.handle(reply, origin: .requestReply, generation: requestGeneration)
         }
     }
 
@@ -304,7 +324,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         origin: MessageOrigin,
         generation eventGeneration: UInt64
     ) {
-        guard generation == eventGeneration, state != .stopped else { return }
+        guard handshake.generation == eventGeneration, handshake.state != .stopped else { return }
         let type = xpc_get_type(object)
         if type == XPC_TYPE_ERROR {
             guard origin == .connection else { return }
@@ -343,16 +363,16 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
                 ))
                 return
             }
-            if xpc_bool_get_value(requiresAuthorization) {
-                if state == .awaitingStream || state == .streaming {
-                    fail(.authorizationRejected)
-                    return
-                }
-                guard state == .connecting else { return }
-                state = .waitingForAuthorization
+            switch handshake.requirement(xpc_bool_get_value(requiresAuthorization), from: eventGeneration) {
+            case .requestAccess:
+                invalidateConnection()
                 emit(.requiresAuthorization)
-            } else if state == .connecting || state == .awaitingStream {
+            case .accept:
                 markAuthorized()
+            case .reject:
+                fail(.authorizationRejected)
+            case .ignore:
+                break
             }
             return
         }
@@ -370,15 +390,15 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         }
         let packet = Data(bytes: packetBytes, count: packetLength)
         if AppleRemotePacketLoggerRecord.isProfileRequired(packet) {
-            state = .stopped
+            handshake.state = .stopped
             invalidateConnection()
             releaseAuthorization()
             emit(.profileRequired)
             return
         }
-        if state != .streaming {
+        if handshake.state != .streaming {
             // Early controller traffic is not evidence that the user granted access.
-            guard state == .awaitingStream || (state == .connecting && allowsPacketAsAuthorization),
+            guard handshake.state == .awaitingStream || (handshake.state == .connecting && allowsPacketAsAuthorization),
                   AppleRemoteXPCVoiceParser.isSupportedPacket(packet) else { return }
             markAuthorized()
         }
@@ -386,7 +406,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     }
 
     private func markAuthorized() {
-        state = .streaming
+        handshake.state = .streaming
         guard !didEmitAuthorized else { return }
         didEmitAuthorized = true
         // The daemon has confirmed the handoff. Don't retain a reusable
@@ -399,7 +419,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     }
 
     private func fail(_ failure: Failure) {
-        state = .stopped
+        handshake.state = .stopped
         didEmitAuthorized = false
         invalidateConnection()
         releaseAuthorization()
@@ -407,8 +427,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     }
 
     private func stopOnQueue(emitEvent: Bool) {
-        generation &+= 1
-        state = .stopped
+        handshake.advance(to: .stopped)
         invalidateConnection()
         releaseAuthorization()
         resetTrafficBudget()

@@ -1,9 +1,49 @@
-import AppleRemotePacketLogger
+@testable import AppleRemotePacketLogger
 import Foundation
 import Testing
 
 @Suite("Apple Remote packet logger lifecycle")
 struct AppleRemotePacketLoggerLifecycleTests {
+    @Test func lateProbeReplyCannotDecideTheAuthenticatedConnection() {
+        var handshake = AppleRemotePacketLoggerClient.Handshake()
+        handshake.advance(to: .connecting)
+        let probe = handshake.generation
+        let request = handshake.requirement(true, from: probe)
+        #expect(request == .requestAccess)
+        #expect(handshake.state == .waitingForAuthorization)
+        let current = handshake.generation
+        #expect(current != probe)
+        handshake.state = .authorizing
+        let duplicate = handshake.requirement(true, from: probe)
+        #expect(duplicate == .ignore)
+        handshake.state = .awaitingStream
+        for required in [true, false] {
+            let stale = handshake.requirement(required, from: probe)
+            #expect(stale == .ignore)
+        }
+        let accepted = handshake.requirement(false, from: current)
+        #expect(accepted == .accept)
+    }
+
+    @Test func currentRejectionAndRevocationRemainAuthoritative() {
+        var handshake = AppleRemotePacketLoggerClient.Handshake()
+        handshake.advance(to: .connecting)
+        let initial = handshake.generation
+        let alreadyAuthorized = handshake.requirement(false, from: initial)
+        #expect(alreadyAuthorized == .accept)
+        handshake.advance(to: .awaitingStream)
+        let current = handshake.generation
+        let rejected = handshake.requirement(true, from: current)
+        #expect(rejected == .reject)
+        handshake.state = .streaming
+        let revoked = handshake.requirement(true, from: current)
+        #expect(revoked == .reject)
+        handshake.advance(to: .stopped)
+        handshake.advance(to: .connecting)
+        let lateSuccess = handshake.requirement(false, from: current)
+        #expect(lateSuccess == .ignore)
+    }
+
     @Test func releasesOnStateQueue() {
         let queue = DispatchQueue(label: "test.packetLogger.state")
         queue.sync {

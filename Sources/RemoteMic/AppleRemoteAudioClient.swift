@@ -475,14 +475,14 @@ final class AppleRemoteAudioClient {
         case .requiresAuthorization:
             packetStreamReady = false
             reportStatus("authorizing")
-            logger("APPLE REMOTE AUDIO packet_stream phase=authorization_requested")
+            logger("APPLE REMOTE AUDIO packet_stream phase=authorization_requested probe=closed")
             packetLoggerClient?.requestAuthorization()
         case .authorizing:
             reportStatus("authorizing")
             logger("APPLE REMOTE AUDIO packet_stream phase=authorizing")
         case .awaitingStream:
             reportStatus("awaiting_stream")
-            logger("APPLE REMOTE AUDIO packet_stream phase=authorization_submitted access_check=passed result=awaiting_confirmation")
+            logger("APPLE REMOTE AUDIO packet_stream phase=authorization_submitted access_check=passed handoff=fresh_connection result=awaiting_confirmation")
         case .authorized:
             packetStreamReady = true
             if helperReady { reportStatus("ready") }
