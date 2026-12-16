@@ -7,21 +7,75 @@ public enum FoxMicHCI {
     public static let service = "com.ifoxox.FoxMic.SiriRemote"
     public static let right = "com.apple.PacketLogger.HCI"
 
-    // Preauthorization can succeed without granting this zero-timeout right.
-    // Only export an authorization after an actual, complete grant.
+    // Apple's open-source AuthorizationPriv.h calls this kAuthorizationFlagLeastPrivileged.
+    // It scopes the reference to the approved right instead of a general user
+    // credential. The public SDK doesn't name the option. Verify actual retention
+    // without interaction before exporting, including on systems that ignore it.
+    public static let voiceSessionFlags = AuthorizationFlags(rawValue: 1 << 5)
     public static let accessFlags: AuthorizationFlags = [.interactionAllowed, .extendRights]
 
-    public static func requestAccess(_ authorization: AuthorizationRef) -> OSStatus {
+    public static func prompt(language: String = Locale.preferredLanguages.first ?? "en") -> String {
+        language.hasPrefix("zh")
+            ? "允许狐麦接收 Siri Remote 的蓝牙音频。"
+            : "Allow FoxMic to receive Bluetooth audio from your Siri Remote."
+    }
+
+    public enum AccessResult: Equatable {
+        case granted
+        case denied(OSStatus)
+        case notRetained(OSStatus)
+    }
+
+    public static func requestAccess(_ authorization: AuthorizationRef) -> AccessResult {
+        checkedAccess { environment, flags in
+            copyVoiceRight(authorization, environment: environment, flags: flags)
+        }
+    }
+
+    static func checkedAccess(
+        text: String = prompt(),
+        copy: (UnsafePointer<AuthorizationEnvironment>?, AuthorizationFlags) -> OSStatus
+    ) -> AccessResult {
+        let status = withPrompt(text) { copy($0, accessFlags) }
+        guard status == errAuthorizationSuccess else { return .denied(status) }
+        // No interaction, extension or preauthorization on the second check.
+        let verification = copy(nil, [])
+        return verification == errAuthorizationSuccess ? .granted : .notRetained(verification)
+    }
+
+    private static func withPrompt(
+        _ text: String, perform: (UnsafePointer<AuthorizationEnvironment>) -> OSStatus
+    ) -> OSStatus {
+        var bytes = text.utf8CString
+        return kAuthorizationEnvironmentPrompt.withCString { name in
+            bytes.withUnsafeMutableBufferPointer { buffer in
+                var item = AuthorizationItem(
+                    name: name, valueLength: buffer.count - 1, value: buffer.baseAddress, flags: 0
+                )
+                return withUnsafeMutablePointer(to: &item) { pointer in
+                    var environment = AuthorizationEnvironment(count: 1, items: pointer)
+                    return perform(&environment)
+                }
+            }
+        }
+    }
+
+    private static func copyVoiceRight(
+        _ authorization: AuthorizationRef,
+        environment: UnsafePointer<AuthorizationEnvironment>?,
+        flags: AuthorizationFlags
+    ) -> OSStatus {
         right.withCString { name in
             var item = AuthorizationItem(name: name, valueLength: 0, value: nil, flags: 0)
             return withUnsafeMutablePointer(to: &item) { pointer in
                 var rights = AuthorizationRights(count: 1, items: pointer)
                 var granted: UnsafeMutablePointer<AuthorizationRights>?
-                let status = AuthorizationCopyRights(authorization, &rights, nil, accessFlags, &granted)
+                let status = AuthorizationCopyRights(authorization, &rights, environment, flags, &granted)
                 defer { if let granted { AuthorizationFreeItemSet(granted) } }
                 guard status == errAuthorizationSuccess else { return status }
                 guard let granted, granted.pointee.count == 1,
                       let items = granted.pointee.items,
+                      items.pointee.flags == 0,
                       strcmp(items.pointee.name, name) == 0 else { return errAuthorizationDenied }
                 return errAuthorizationSuccess
             }

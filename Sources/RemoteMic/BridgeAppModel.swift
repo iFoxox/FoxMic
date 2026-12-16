@@ -9700,6 +9700,8 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
             "apple-authorizing": "authorizing",
             "apple-confirming": "awaiting_stream",
             "apple-timeout": "unavailable:packet_stream_authorization_confirmation_timed_out",
+            "apple-access-check": "unavailable:packet_stream_authorization_not_retained_-60005",
+            "apple-auth-failed": "unavailable:packet_stream_authorization_rejected",
             "apple-ready": "ready"
         ][scenario] {
             connectedRemoteProfileIDs = [apple, xiaomi]

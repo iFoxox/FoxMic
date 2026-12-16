@@ -14,6 +14,7 @@ struct SiriVoiceStatus {
         case "local.siri.confirming": return "local.siri.card.confirming"
         case "local.siri.confirmation_timeout": return "local.siri.card.timeout"
         case "local.siri.rejected": return "local.siri.card.rejected"
+        case "local.siri.not_retained": return "local.siri.card.not_retained"
         case "local.siri.cancelled": return "local.siri.card.cancelled"
         case "local.siri.starting": return "local.siri.card.starting"
         default: return status.contains("authorization_") ? "local.siri.card.authorization" : nil
@@ -35,6 +36,8 @@ struct SiriVoiceStatus {
         case "unavailable:packet_stream_authorization_timed_out": return "local.siri.timeout"
         case "unavailable:packet_stream_authorization_confirmation_timed_out": return "local.siri.confirmation_timeout"
         case "unavailable:packet_stream_authorization_rejected": return "local.siri.rejected"
+        case let value where value.hasPrefix("unavailable:packet_stream_authorization_not_retained_"):
+            return "local.siri.not_retained"
         case "unavailable:packet_stream_authorization_cancelled": return "local.siri.cancelled"
         case "unavailable:multiple_remotes": return "local.siri.multiple"
         case "unavailable:opus_decoder_missing", "unavailable:helper_missing",

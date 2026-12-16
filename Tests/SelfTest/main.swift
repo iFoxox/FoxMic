@@ -682,6 +682,35 @@ check(siriLease.restore(read: { created }, remove: { siriRemovals += 1; return t
 
 check(FoxMicHCI.accessFlags == [.interactionAllowed, .extendRights],
       "Siri requests the actual right without partial or preauthorization flags")
+check(FoxMicHCI.voiceSessionFlags.rawValue == 1 << 5, "Siri handoff uses a right-scoped session")
+for (language, expected) in [
+    ("zh-Hans", "允许狐麦接收 Siri Remote 的蓝牙音频。"),
+    ("en", "Allow FoxMic to receive Bluetooth audio from your Siri Remote.")
+] {
+    var calls = 0
+    let access = FoxMicHCI.checkedAccess(text: FoxMicHCI.prompt(language: language)) { environment, flags in
+        calls += 1
+        if calls == 2 { return environment == nil && flags.isEmpty ? errAuthorizationSuccess : errAuthorizationDenied }
+        guard flags == FoxMicHCI.accessFlags, let environment, environment.pointee.count == 1,
+              let item = environment.pointee.items?.pointee, let value = item.value,
+              String(cString: item.name) == kAuthorizationEnvironmentPrompt,
+              Data(bytes: value, count: item.valueLength) == Data(expected.utf8) else { return errAuthorizationDenied }
+        return errAuthorizationSuccess
+    }
+    check(access == .granted && calls == 2, "Siri uses the FoxMic prompt in \(language) and verifies silently")
+}
+let expiredSiriAccess = FoxMicHCI.checkedAccess { _, flags in
+    flags.isEmpty ? errAuthorizationDenied : errAuthorizationSuccess
+}
+check(expiredSiriAccess == .notRetained(errAuthorizationDenied),
+      "Siri cannot export a grant that only passed the interactive check")
+var cancelledSiriCalls = 0
+let cancelledSiriAccess = FoxMicHCI.checkedAccess { _, _ in
+    cancelledSiriCalls += 1
+    return errAuthorizationCanceled
+}
+check(cancelledSiriAccess == .denied(errAuthorizationCanceled) && cancelledSiriCalls == 1,
+      "Siri cancellation terminates the request without retrying")
 check(AppleRemoteXPCVoiceParser.isSupportedPacket(Data([0,0,0,9,0,0,0,0,0,0,0,0,1])),
       "Siri confirmation accepts a complete PacketLogger record")
 check(AppleRemoteXPCVoiceParser.isSupportedPacket(Data([3,1,32,7,0,3,0,4,0,27,1,0])),
@@ -695,6 +724,7 @@ for (status, card, detail, busy) in [
     ("awaiting_stream", "confirming", "confirming", true),
     ("unavailable:packet_stream_authorization_cancelled", "cancelled", "cancelled", false),
     ("unavailable:packet_stream_authorization_rejected", "rejected", "rejected", false),
+    ("unavailable:packet_stream_authorization_not_retained_-60005", "not_retained", "not_retained", false),
     ("unavailable:packet_stream_authorization_timed_out", "authorization", "timeout", false),
     ("unavailable:packet_stream_authorization_confirmation_timed_out", "timeout", "confirmation_timeout", false),
     ("unavailable:authorization_user_action_required", "authorization", "authorize", false)

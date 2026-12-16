@@ -26,6 +26,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         case authorizationRuleRegistration(OSStatus)
         case authorizationRuleSealFailed
         case authorizationDenied(OSStatus)
+        case authorizationNotRetained(OSStatus)
         case authorizationExternalForm(OSStatus)
         case authorizationAlreadyAttempted
         case connectionInterrupted
@@ -48,6 +49,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             case .authorizationRuleSealFailed: return "authorization_rule_seal_failed"
             case .authorizationDenied(errAuthorizationCanceled): return "authorization_cancelled"
             case .authorizationDenied(let status): return "authorization_denied_\(status)"
+            case .authorizationNotRetained(let status): return "authorization_not_retained_\(status)"
             case .authorizationExternalForm(let status): return "authorization_external_form_\(status)"
             case .authorizationAlreadyAttempted: return "authorization_already_attempted"
             case .connectionInterrupted: return "connection_interrupted"
@@ -80,7 +82,8 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
 
     private struct AuthorizationGrant {
         let reference: AuthorizationRef
-        let createdRule: Bool
+        // Only present for a rule created by this client. Never exported.
+        let registration: AuthorizationRef?
     }
 
     private enum AuthorizationResult {
@@ -110,7 +113,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     private var generation: UInt64 = 0
     private var connection: xpc_connection_t?
     private var authorization: AuthorizationRef?
-    private var createdAuthorizationRule = false
+    private var ruleRegistration: AuthorizationRef?
     private var authorizationAttempted = false
     private var didEmitAuthorized = false
     private var trafficWindowStartedAt: UInt64 = 0
@@ -232,7 +235,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             fail(failure)
         case .granted(let grant):
             authorization = grant.reference
-            createdAuthorizationRule = grant.createdRule
+            ruleRegistration = grant.registration
             sealAuthorizationRight { [weak self] sealed in
                 self?.stateQueue.async { [weak self] in
                     guard let self,
@@ -386,6 +389,12 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         state = .streaming
         guard !didEmitAuthorized else { return }
         didEmitAuthorized = true
+        // The daemon has confirmed the handoff. Don't retain a reusable
+        // authorization for the lifetime of an idle Bluetooth connection.
+        if let authorization {
+            AuthorizationFree(authorization, [.destroyRights])
+            self.authorization = nil
+        }
         emit(.authorized)
     }
 
@@ -425,21 +434,30 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     }
 
     private func releaseAuthorization() {
-        guard let authorization else { return }
-        Self.release(.init(reference: authorization, createdRule: createdAuthorizationRule))
-        self.authorization = nil
-        createdAuthorizationRule = false
+        if let authorization {
+            AuthorizationFree(authorization, [.destroyRights])
+            self.authorization = nil
+        }
+        if let ruleRegistration {
+            Self.releaseRegistration(ruleRegistration)
+            self.ruleRegistration = nil
+        }
     }
 
     private static func release(_ grant: AuthorizationGrant) {
-        defer { AuthorizationFree(grant.reference, [.destroyRights]) }
-        guard grant.createdRule, let owner = Bundle.main.bundleIdentifier else { return }
+        AuthorizationFree(grant.reference, [.destroyRights])
+        if let registration = grant.registration { releaseRegistration(registration) }
+    }
+
+    private static func releaseRegistration(_ registration: AuthorizationRef) {
+        defer { AuthorizationFree(registration, [.destroyRights]) }
+        guard let owner = Bundle.main.bundleIdentifier else { return }
         authorizationRight.withCString { name in
             var current: CFDictionary?
             guard AuthorizationRightGet(name, &current) == errAuthorizationSuccess,
                   let current, (current as NSDictionary)["identifier"] as? String == owner,
                   FoxMicHCI.accepts(current as NSDictionary, client: owner) else { return }
-            _ = AuthorizationRightRemove(grant.reference, name)
+            _ = AuthorizationRightRemove(registration, name)
         }
     }
 
@@ -469,21 +487,18 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     }
 
     private static func performAuthorizationRequest() -> AuthorizationResult {
-        var authorization: AuthorizationRef?
-        let createStatus = AuthorizationCreate(nil, nil, [], &authorization)
-        guard createStatus == errAuthorizationSuccess, let authorization else {
-            return .failed(.authorizationCreate(createStatus))
-        }
-
-        var createdRule = false
+        var registration: AuthorizationRef?
         var definition: CFDictionary?
         let lookupStatus = authorizationRight.withCString {
             AuthorizationRightGet($0, &definition)
         }
         if lookupStatus == errAuthorizationDenied {
             guard let owner = Bundle.main.bundleIdentifier else {
-                AuthorizationFree(authorization, [.destroyRights])
                 return .failed(.authorizationRuleOwnedByAnotherClient)
+            }
+            let createStatus = AuthorizationCreate(nil, nil, [], &registration)
+            guard createStatus == errAuthorizationSuccess, let registration else {
+                return .failed(.authorizationCreate(createStatus))
             }
             let rule: CFDictionary = [
                 "class" as CFString: "user" as CFString,
@@ -494,45 +509,49 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
                 "timeout" as CFString: 0 as CFNumber,
                 "identifier" as CFString: owner as CFString,
             ] as CFDictionary
-            let description = (Locale.preferredLanguages.first ?? "en").hasPrefix("zh")
-                ? "允许狐麦接收 Siri Remote 的蓝牙音频。"
-                : "Allow FoxMic to receive audio from your Siri Remote."
             let registrationStatus = authorizationRight.withCString {
                 AuthorizationRightSet(
-                    authorization,
+                    registration,
                     $0,
                     rule,
-                    description as CFString,
+                    FoxMicHCI.prompt() as CFString,
                     nil,
                     nil
                 )
             }
             guard registrationStatus == errAuthorizationSuccess else {
-                AuthorizationFree(authorization, [.destroyRights])
+                AuthorizationFree(registration, [.destroyRights])
                 return .failed(.authorizationRuleRegistration(registrationStatus))
             }
-            createdRule = true
         } else if lookupStatus == errAuthorizationSuccess {
             guard let definition, FoxMicHCI.strict(definition as NSDictionary) else {
-                AuthorizationFree(authorization, [.destroyRights])
                 return .failed(.authorizationRuleTooWeak)
             }
             guard let owner = Bundle.main.bundleIdentifier,
                   FoxMicHCI.accepts(definition as NSDictionary, client: owner) else {
-                AuthorizationFree(authorization, [.destroyRights])
                 return .failed(.authorizationRuleOwnedByAnotherClient)
             }
         } else {
-            AuthorizationFree(authorization, [.destroyRights])
             return .failed(.authorizationRuleLookup(lookupStatus))
         }
 
-        let status = FoxMicHCI.requestAccess(authorization)
-        guard status == errAuthorizationSuccess else {
-            release(.init(reference: authorization, createdRule: createdRule))
-            return .failed(.authorizationDenied(status))
+        var authorization: AuthorizationRef?
+        let createStatus = AuthorizationCreate(nil, nil, FoxMicHCI.voiceSessionFlags, &authorization)
+        guard createStatus == errAuthorizationSuccess, let authorization else {
+            if let registration { releaseRegistration(registration) }
+            return .failed(.authorizationCreate(createStatus))
         }
-        return .granted(.init(reference: authorization, createdRule: createdRule))
+        let grant = AuthorizationGrant(reference: authorization, registration: registration)
+        switch FoxMicHCI.requestAccess(authorization) {
+        case .denied(let status):
+            release(grant)
+            return .failed(.authorizationDenied(status))
+        case .notRetained(let status):
+            release(grant)
+            return .failed(.authorizationNotRetained(status))
+        case .granted:
+            return .granted(grant)
+        }
     }
 
 }
