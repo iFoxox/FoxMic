@@ -1591,10 +1591,11 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         siriRemoteFeature.onStatus = { [weak self] status in
             guard let self, self.settings.siriRemoteEnabled,
                   !["ipc_ready", "capturing", "stopped"].contains(status) else { return }
-            if status.hasPrefix("unavailable:"), status.contains("authorization_") {
+            if status.hasPrefix("unavailable:"), status.contains("authorization_") || status.hasPrefix("unavailable:hci_") {
                 self.settings.siriRemoteNeedsUserAction = true
+                let reason = status.hasPrefix("unavailable:hci_") ? "hci_unavailable" : "authorization_failed"
                 AppLogger.shared.write(
-                    "SIRI REMOTE AUDIO phase=failed result=needs_user_action reason=authorization_failed"
+                    "SIRI REMOTE AUDIO phase=failed result=needs_user_action reason=\(reason)"
                 )
             } else if status == "ready" {
                 AppLogger.shared.write(

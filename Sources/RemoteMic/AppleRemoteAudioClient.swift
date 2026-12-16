@@ -149,7 +149,11 @@ final class AppleRemoteAudioClient {
         case .enabled: preparePacketStream()
         case .pending: failPacketStream(reason: "authorization_service_pending")
         case .missing: failPacketStream(reason: "hci_service_missing")
-        case .local, .available: startPacketLogger()
+        case .available: failPacketStream(reason: "hci_service_not_installed")
+        case .outdated: failPacketStream(reason: "hci_service_outdated")
+        case .local:
+            logger("APPLE REMOTE AUDIO phase=prepare_stream mode=local service=unavailable")
+            startPacketLogger()
         }
         #else
         preparePacketStream()
@@ -411,6 +415,10 @@ final class AppleRemoteAudioClient {
         logger("APPLE REMOTE AUDIO packet_stream phase=preparing_hci")
         let client = AppleRemoteHCIConfigurationClient()
         hciConfigurationClient = client
+        client.onLost = { [weak self, weak client] in
+            guard let self, let client, self.hciConfigurationClient === client else { return }
+            self.failPacketStream(reason: "hci_session_closed")
+        }
         client.prepare { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, !self.stopping else { return }
@@ -438,10 +446,13 @@ final class AppleRemoteAudioClient {
             allowsPacketAsAuthorization: allowsEarlyPacket,
             sealAuthorizationRight: { [weak self] completion in
                 #if LOCAL_SIRI_REMOTE
-                if let service = self?.hciConfigurationClient {
-                    service.sealAuthorizationRight(completion: completion)
-                } else {
-                    completion(true)
+                DispatchQueue.main.async {
+                    guard let self, !self.stopping else { return completion(false) }
+                    if let service = self.hciConfigurationClient {
+                        service.sealAuthorizationRight(completion: completion)
+                    } else {
+                        completion(true)
+                    }
                 }
                 #else
                 guard let self else {
@@ -480,9 +491,10 @@ final class AppleRemoteAudioClient {
         case .authorizing:
             reportStatus("authorizing")
             logger("APPLE REMOTE AUDIO packet_stream phase=authorizing")
-        case .awaitingStream:
+        case .awaitingStream(let preauthorized):
             reportStatus("awaiting_stream")
-            logger("APPLE REMOTE AUDIO packet_stream phase=authorization_submitted access_check=passed handoff=fresh_connection result=awaiting_confirmation")
+            let mode = preauthorized ? "preauthorized" : "direct"
+            logger("APPLE REMOTE AUDIO packet_stream phase=authorization_submitted access_check=passed handoff=fresh_connection mode=\(mode) result=awaiting_confirmation")
         case .authorized:
             packetStreamReady = true
             if helperReady { reportStatus("ready") }
@@ -492,6 +504,14 @@ final class AppleRemoteAudioClient {
         case .stopped:
             failPacketStream(reason: "packet_stream_stopped")
         case .failed(let failure):
+            #if LOCAL_SIRI_REMOTE
+            if failure == .authorizationRuleSealFailed, hciConfigurationClient != nil {
+                return failPacketStream(reason: "hci_configuration_failed")
+            }
+            if failure == .authorizationConfirmationTimedOut, hciConfigurationClient == nil {
+                return failPacketStream(reason: "hci_local_stream_timeout")
+            }
+            #endif
             failPacketStream(reason: "packet_stream_\(failure.diagnosticCode)")
         }
     }

@@ -6,6 +6,15 @@
     <string>com.ifoxox.FoxMic.SiriRemote</string>
     <key>BundleProgram</key>
     <string>Contents/Helpers/FoxMicSiriService</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>15</integer>
     <key>MachServices</key>
     <dict>
         <key>com.ifoxox.FoxMic.SiriRemote</key>

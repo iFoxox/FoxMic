@@ -1,5 +1,8 @@
 import Darwin
 import Foundation
+#if FOXMIC_STATIC_OPUS
+internal import FoxMicOpus
+#endif
 
 public enum AppleRemotePacketLoggerRecord {
     private static let headerLength = 13
@@ -147,15 +150,35 @@ public final class AppleRemotePklgVoiceExtractor {
 }
 
 public final class AppleRemoteOpusDecoder {
+    private let decoder: OpaquePointer
+    public let sampleRate: Int32
+
+    #if FOXMIC_STATIC_OPUS
+    public static let isStaticallyLinked = true
+
+    public init?(sampleRate: Int32 = 16_000, libraryPath: String? = nil) {
+        var error: Int32 = -1
+        guard let decoder = opus_decoder_create(sampleRate, 1, &error), error == OPUS_OK else { return nil }
+        self.decoder = decoder
+        self.sampleRate = sampleRate
+    }
+
+    deinit { opus_decoder_destroy(decoder) }
+
+    private func decode(_ state: OpaquePointer, _ data: UnsafePointer<UInt8>?, _ length: Int32,
+                        _ pcm: UnsafeMutablePointer<Int16>?, _ samples: Int32, _ fec: Int32) -> Int32 {
+        guard let pcm else { return 0 }
+        return opus_decode(state, data, length, pcm, samples, fec)
+    }
+    #else
+    public static let isStaticallyLinked = false
     private typealias Create = @convention(c) (Int32, Int32, UnsafeMutablePointer<Int32>?) -> OpaquePointer?
     private typealias Destroy = @convention(c) (OpaquePointer?) -> Void
     private typealias Decode = @convention(c) (OpaquePointer?, UnsafePointer<UInt8>?, Int32, UnsafeMutablePointer<Int16>?, Int32, Int32) -> Int32
 
     private let handle: UnsafeMutableRawPointer
-    private let decoder: OpaquePointer
     private let destroy: Destroy
     private let decode: Decode
-    public let sampleRate: Int32
 
     public init?(sampleRate: Int32 = 16_000, libraryPath: String? = nil) {
         let candidates = [libraryPath, ProcessInfo.processInfo.environment["SAYALL_OPUS_LIBRARY"],
@@ -186,6 +209,13 @@ public final class AppleRemoteOpusDecoder {
         dlclose(handle)
     }
 
+    private static func bundleRelativePath() -> String? {
+        guard let executable = CommandLine.arguments.first else { return nil }
+        return URL(fileURLWithPath: executable).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Frameworks/libopus.0.dylib").path
+    }
+    #endif
+
     public func decode(_ packet: Data) -> [Int16]? {
         guard !packet.isEmpty else { return nil }
         var pcm = [Int16](repeating: 0, count: 1920)
@@ -209,9 +239,4 @@ public final class AppleRemoteOpusDecoder {
         return pcm
     }
 
-    private static func bundleRelativePath() -> String? {
-        guard let executable = CommandLine.arguments.first else { return nil }
-        return URL(fileURLWithPath: executable).deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Frameworks/libopus.0.dylib").path
-    }
 }

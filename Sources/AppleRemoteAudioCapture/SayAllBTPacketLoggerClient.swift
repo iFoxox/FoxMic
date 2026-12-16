@@ -11,7 +11,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         case connecting
         case requiresAuthorization
         case authorizing
-        case awaitingStream
+        case awaitingStream(preauthorized: Bool)
         case authorized
         case profileRequired
         case stopped
@@ -110,6 +110,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
 
     private struct AuthorizationGrant {
         let reference: AuthorizationRef
+        let preauthorized: Bool
         // Only present for a rule created by this client. Never exported.
         let registration: AuthorizationRef?
     }
@@ -267,6 +268,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         case .granted(let grant):
             authorization = grant.reference
             ruleRegistration = grant.registration
+            let preauthorized = grant.preauthorized
             sealAuthorizationRight { [weak self] sealed in
                 self?.stateQueue.async { [weak self] in
                     guard let self,
@@ -278,13 +280,13 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
                         self.fail(.authorizationRuleSealFailed)
                         return
                     }
-                    self.sendAuthorizationExternalForm(generation: resultGeneration)
+                    self.sendAuthorizationExternalForm(generation: resultGeneration, preauthorized: preauthorized)
                 }
             }
         }
     }
 
-    private func sendAuthorizationExternalForm(generation resultGeneration: UInt64) {
+    private func sendAuthorizationExternalForm(generation resultGeneration: UInt64, preauthorized: Bool) {
         guard let authorization, connection == nil else {
             fail(.connectionInvalid)
             return
@@ -312,7 +314,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         // The authenticated request is always the first message on its own connection.
         handshake.state = .awaitingStream
         openConnection(firstMessage: message, generation: resultGeneration)
-        emit(.awaitingStream)
+        emit(.awaitingStream(preauthorized: preauthorized))
         stateQueue.asyncAfter(deadline: .now() + 15) { [weak self] in
             guard let self, self.handshake.generation == resultGeneration, self.handshake.state == .awaitingStream else { return }
             self.fail(.authorizationConfirmationTimedOut)
@@ -507,6 +509,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
 
     private static func performAuthorizationRequest() -> AuthorizationResult {
         var registration: AuthorizationRef?
+        var borrowedPolicy: NSDictionary?
         var definition: CFDictionary?
         let lookupStatus = authorizationRight.withCString {
             AuthorizationRightGet($0, &definition)
@@ -543,13 +546,17 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
                 return .failed(.authorizationRuleRegistration(registrationStatus))
             }
         } else if lookupStatus == errAuthorizationSuccess {
-            guard let definition, FoxMicHCI.strict(definition as NSDictionary) else {
+            guard let definition else {
                 return .failed(.authorizationRuleTooWeak)
             }
-            guard let owner = Bundle.main.bundleIdentifier,
-                  FoxMicHCI.accepts(definition as NSDictionary, client: owner) else {
+            let policy = definition as NSDictionary
+            guard let owner = Bundle.main.bundleIdentifier else {
                 return .failed(.authorizationRuleOwnedByAnotherClient)
             }
+            guard FoxMicHCI.canUseExistingRule(policy, client: owner) else {
+                return .failed(FoxMicHCI.strict(policy) ? .authorizationRuleOwnedByAnotherClient : .authorizationRuleTooWeak)
+            }
+            if !FoxMicHCI.strict(policy) { borrowedPolicy = policy }
         } else {
             return .failed(.authorizationRuleLookup(lookupStatus))
         }
@@ -560,8 +567,8 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             if let registration { releaseRegistration(registration) }
             return .failed(.authorizationCreate(createStatus))
         }
-        let grant = AuthorizationGrant(reference: authorization, registration: registration)
-        switch FoxMicHCI.requestAccess(authorization) {
+        let grant = AuthorizationGrant(reference: authorization, preauthorized: borrowedPolicy != nil, registration: registration)
+        switch FoxMicHCI.requestAccess(authorization, preauthorize: grant.preauthorized) {
         case .denied(let status):
             release(grant)
             return .failed(.authorizationDenied(status))
@@ -569,6 +576,15 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             release(grant)
             return .failed(.authorizationNotRetained(status))
         case .granted:
+            // The user may have changed the system policy while the dialog was open.
+            if let borrowedPolicy {
+                var current: CFDictionary?
+                guard AuthorizationRightGet(authorizationRight, &current) == errAuthorizationSuccess,
+                      let current, borrowedPolicy.isEqual(current as NSDictionary) else {
+                    release(grant)
+                    return .failed(.authorizationRuleOwnedByAnotherClient)
+                }
+            }
             return .granted(grant)
         }
     }

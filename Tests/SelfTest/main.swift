@@ -664,6 +664,37 @@ for (field, value) in [
     check(!acceptsSiriRule([field: value]), "Reject unsafe Siri authorization field \(field)")
 }
 
+let packetLoggerRule = siriAdminRule.merging([
+    "session-owner": false, "allow-root": true, "timeout": Int32.max,
+    "requirement": "identifier \"com.ifoxox.FoxMic\""
+] as [String: Any]) { _, new in new }
+let appleOwner: [String: Any] = [
+    "identifier": "com.apple.PacketLogger",
+    "requirement": "identifier \"com.apple.PacketLogger\" and anchor apple"
+]
+func packetRule(_ overrides: [String: Any] = [:]) -> NSDictionary {
+    packetLoggerRule.merging(overrides) { _, new in new } as NSDictionary
+}
+var borrowedLease = FoxMicAuthorizationLease()
+check(borrowedLease.adopt(packetRule(), created: false) &&
+      borrowedLease.restore(read: { packetRule() }, remove: { false }),
+      "Borrow the observed PacketLogger policy without removing it")
+check(!FoxMicHCI.strict(packetRule()) &&
+      !borrowedLease.adopt(packetRule(["identifier": FoxMicHCI.service]), created: true),
+      "Borrowed policy never qualifies for creation or cleanup")
+check(borrowedLease.adopt(packetRule(appleOwner), created: false),
+      "Accept the Apple-owned policy with the Apple designated requirement")
+for (field, value) in [
+    ("session-owner", true as Any), ("authenticate-user", false), ("group", "staff"),
+    ("shared", true), ("timeout", 60), ("timeout", true), ("timeout", "2147483647"),
+    ("allow-root", 1), ("allow-root", false), ("rule", ["allow"]), ("mechanisms", ["test"]),
+    ("identifier", "unrelated"), ("identifier", "com.apple.PacketLogger"), ("requirement", "true"),
+    ("entitled", true), ("extract-password", true)
+] {
+    check(!borrowedLease.adopt(packetRule([field: value]), created: false),
+          "Reject changed PacketLogger policy field \(field)")
+}
+
 var siriLease = FoxMicAuthorizationLease()
 let existing = siriAdminRule as NSDictionary
 let created = siriAdminRule.merging(["identifier": FoxMicHCI.service]) { _, new in new } as NSDictionary
@@ -681,7 +712,20 @@ check(siriLease.restore(read: { created }, remove: { siriRemovals += 1; return t
       siriRemovals == 1, "Siri seal and disconnect clean up exactly once")
 
 check(FoxMicHCI.accessFlags == [.interactionAllowed, .extendRights],
-      "Siri requests the actual right without partial or preauthorization flags")
+      "Siri requests the zero-timeout right directly")
+check(!FoxMicHCI.canUseExistingRule(packetRule(), client: "unrelated") &&
+      !FoxMicHCI.accepts(packetRule(), client: FoxMicHCI.app),
+      "Borrowing is exclusive to the GUI and cannot confer cleanup ownership")
+var packetChecks = 0
+let packetAccess = FoxMicHCI.checkedAccess(preauthorize: true) { env, flags in
+    packetChecks += 1
+    if packetChecks == 1 {
+        return env != nil && flags == [.interactionAllowed, .extendRights, .preAuthorize]
+            ? errAuthorizationSuccess : errAuthorizationDenied
+    }
+    return env == nil && flags.isEmpty ? errAuthorizationSuccess : errAuthorizationDenied
+}
+check(packetAccess == .granted && packetChecks == 2, "PacketLogger preauthorization requires silent verification")
 check(FoxMicHCI.voiceSessionFlags.rawValue == 1 << 5, "Siri handoff uses a right-scoped session")
 for (language, expected) in [
     ("zh-Hans", "允许狐麦接收 Siri Remote 的蓝牙音频。"),
@@ -699,7 +743,7 @@ for (language, expected) in [
     }
     check(access == .granted && calls == 2, "Siri uses the FoxMic prompt in \(language) and verifies silently")
 }
-let expiredSiriAccess = FoxMicHCI.checkedAccess { _, flags in
+let expiredSiriAccess = FoxMicHCI.checkedAccess(preauthorize: true) { _, flags in
     flags.isEmpty ? errAuthorizationDenied : errAuthorizationSuccess
 }
 check(expiredSiriAccess == .notRetained(errAuthorizationDenied),
@@ -717,7 +761,135 @@ check(AppleRemoteXPCVoiceParser.isSupportedPacket(Data([3,1,32,7,0,3,0,4,0,27,1,
       "Siri confirmation also accepts macOS live inbound ACL packets")
 check(!AppleRemoteXPCVoiceParser.isSupportedPacket(Data([3,1,32,7,0,3])),
       "Siri confirmation ignores a truncated packet")
+do {
+    let client = String(repeating: "a", count: 40)
+    let helper = String(repeating: "b", count: 40)
+    let pair = FoxMicLocalPair(client: client, helper: helper)!
+    check(FoxMicLocalPair.pair(from: pair.definition) == pair, "Local daemon definition round-trips")
+    check([client, "", helper + "\n", String(helper.dropFirst()), String(repeating: "'", count: 40)]
+        .allSatisfy { FoxMicLocalPair(client: client, helper: $0) == nil },
+        "Local daemon rejects duplicate, malformed or untrusted hash arguments")
+    let modified = pair.definition.mutableCopy() as! NSMutableDictionary
+    modified["ProgramArguments"] = ["/tmp/untrusted", client, helper]
+    check(FoxMicLocalPair.pair(from: modified) == nil, "Local daemon refuses alternate executables")
+    let extended = pair.definition.mutableCopy() as! NSMutableDictionary
+    extended["EnvironmentVariables"] = ["EXTRA": "1"]
+    check(FoxMicLocalPair.pair(from: extended) == nil, "Local daemon refuses added job properties")
+    var requirement: SecRequirement?
+    check([pair.helperRequirement, pair.clientRequirement].allSatisfy {
+        SecRequirementCreateWithString($0 as CFString, [], &requirement) == errSecSuccess &&
+            !FoxMicLocalPair.runningCodeMatches($0)
+    }, "Local XPC pins parse and reject unrelated signed processes")
+    for install in [true, false] {
+        let command = pair.maintenanceCommand(install: install)
+        let action = install ? "--install-local" : "--remove-local"
+        check(command.contains(pair.helperRequirement) && command.contains(pair.clientRequirement)
+              && command.hasSuffix("\"$stage/service\" \(action) \(client) \(helper)"),
+              "Local maintenance stages and checks the pair for \(action)")
+    }
+}
+
+private final class MemoryLiveStore: FoxMicLiveStore {
+    var settings: [String: Any]?
+    var saved: Data?
+    var writes = 0
+    var reloads = 0
+    var failedReloads = 0
+    var failSave = false
+    var failWrite = false
+    var changeAfterSave = false
+
+    func load() throws -> FoxMicLiveJournal? {
+        try saved.map { try PropertyListDecoder().decode(FoxMicLiveJournal.self, from: $0) }
+    }
+    func save(_ journal: FoxMicLiveJournal?) throws {
+        if failSave { throw FoxMicLiveSession.Failure.recovery }
+        saved = try journal.map { try PropertyListEncoder().encode($0) }
+        if changeAfterSave, journal != nil { settings = ["changed": true] }
+    }
+    func read() throws -> [String: Any]? { settings }
+    func write(_ next: [String: Any]?) throws {
+        guard saved != nil, !failWrite else { throw FoxMicLiveSession.Failure.failed }
+        writes += 1
+        settings = next
+    }
+    func reload() throws {
+        reloads += 1
+        if failedReloads > 0 { failedReloads -= 1; throw FoxMicLiveSession.Failure.failed }
+    }
+}
+
+private func testLiveRecovery() throws {
+    let store = MemoryLiveStore()
+    let session = FoxMicLiveSession(store: store)
+    try session.activate()
+    try session.activate()
+    check(session.active && store.writes == 1 && store.reloads == 1 &&
+          store.settings as? [String: Bool] == ["StackDebugEnabled": true, "HCILiveTraces": true],
+          "Enable only live settings once after journaling")
+    try session.restore()
+    try session.restore()
+    check(!session.active && store.settings == nil && store.saved == nil && store.reloads == 2,
+          "Idempotent rollback restores absent dictionary")
+    store.settings = ["StackDebugEnabled": false, "HCILiveTraces": true, "other": 1]
+    try session.activate()
+    store.settings?["other"] = 2
+    store.settings?["HCILiveTraces"] = false
+    try FoxMicLiveSession(store: store).restore()
+    check(store.settings?["StackDebugEnabled"] as? Bool == false &&
+          store.settings?["HCILiveTraces"] as? Bool == false && store.settings?["other"] as? Int == 2,
+          "A fresh service recovers only owned changes and preserves concurrent edits")
+    let next = FoxMicLiveSession(store: store)
+    store.settings = [:]
+    try next.activate()
+    store.settings?["HCILiveTraces"] = false
+    try next.restore()
+    check(store.settings as? [String: Bool] == ["HCILiveTraces": false],
+          "Rollback preserves externally changed live field")
+    store.settings = ["HCILiveTraces": true, "StackDebugEnabled": true]
+    let before = store.writes
+    try next.activate()
+    try next.restore()
+    check(store.writes == before && store.saved == nil, "Already active system settings are borrowed")
+    for input in [["HCILiveTraces": 1 as Any], ["HCIFileTraces": true], ["RawAudioTrace": true],
+                  ["HIDTrace": true], ["HCISkipAuth": true]] {
+        store.settings = input
+        check((try? next.activate()) == nil && store.writes == before && store.saved == nil,
+              "Incompatible or broader diagnostics stay untouched")
+    }
+    store.settings = nil
+    store.changeAfterSave = true
+    check((try? next.activate()) == nil && store.writes == before && store.saved == nil &&
+          store.settings?["changed"] as? Bool == true, "Concurrent change prevents activation")
+    store.changeAfterSave = false
+    store.settings = nil
+    store.failSave = true
+    check((try? next.activate()) == nil && store.writes == before, "Failed journal prevents mutation")
+    store.failSave = false
+    store.failWrite = true
+    check((try? next.activate()) == nil && store.settings == nil && store.saved == nil, "Failed write rolls back")
+    store.failWrite = false
+    store.failedReloads = 1
+    check((try? next.activate()) == nil && store.settings == nil && store.saved == nil,
+          "Failed reload rolls back both preferences and journal")
+    try next.activate()
+    store.failedReloads = 1
+    check((try? next.restore()) == nil && store.saved != nil && (try? next.activate()) == nil,
+          "Failed restoration blocks a new lease")
+    try next.restore()
+    check(store.saved == nil && store.settings == nil, "Pending reload retries on recovery")
+    store.saved = Data([1, 2])
+    check((try? next.restore()) == nil && store.saved != nil && store.settings == nil,
+          "Keep malformed journal for diagnosis without touching settings")
+}
+do { try testLiveRecovery() } catch { check(false, "Unexpected live recovery failure") }
+
 for (status, card, detail, busy) in [
+    ("unavailable:hci_local_stream_timeout", "stream", "local_timeout", false),
+    ("unavailable:hci_restore_failed", "service", "service.restore", false),
+    ("unavailable:hci_service_not_installed", "service", "service.available", false),
+    ("unavailable:hci_voice_tracing_disabled", "stream", "profile", false),
+    ("unavailable:hci_session_closed", "service", "service.error", false),
     ("starting", "starting", "starting", true),
     ("ipc_ready", "starting", "starting", true),
     ("authorizing", "authorizing", "authorizing", true),

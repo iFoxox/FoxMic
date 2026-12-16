@@ -26,19 +26,24 @@ public enum FoxMicHCI {
         case notRetained(OSStatus)
     }
 
-    public static func requestAccess(_ authorization: AuthorizationRef) -> AccessResult {
-        checkedAccess { environment, flags in
+    public static func requestAccess(_ authorization: AuthorizationRef, preauthorize: Bool) -> AccessResult {
+        checkedAccess(preauthorize: preauthorize) { environment, flags in
             copyVoiceRight(authorization, environment: environment, flags: flags)
         }
     }
 
     static func checkedAccess(
         text: String = prompt(),
+        preauthorize: Bool = false,
         copy: (UnsafePointer<AuthorizationEnvironment>?, AuthorizationFlags) -> OSStatus
     ) -> AccessResult {
-        let status = withPrompt(text) { copy($0, accessFlags) }
+        // Zero-timeout rules may return a non-preauthorizable item. Keep their
+        // direct request path separate from the PacketLogger policy.
+        let flags = preauthorize ? accessFlags.union(.preAuthorize) : accessFlags
+        let status = withPrompt(text) { copy($0, flags) }
         guard status == errAuthorizationSuccess else { return .denied(status) }
-        // No interaction, extension or preauthorization on the second check.
+        // Preauthorization alone can succeed without a usable right. Check it again
+        // on this exact session without interaction, extension or preauthorization.
         let verification = copy(nil, [])
         return verification == errAuthorizationSuccess ? .granted : .notRetained(verification)
     }
@@ -95,20 +100,50 @@ public enum FoxMicHCI {
         return "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
     }
 
-    public static func strict(_ values: NSDictionary) -> Bool {
-        func flag(_ key: String, _ expected: Bool, optional: Bool = false) -> Bool {
-            guard let value = values[key] else { return optional }
-            guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
-            return number.boolValue == expected
-        }
-        // macOS materializes omitted flags when serializing an authorization right.
+    private static func flag(_ values: NSDictionary, _ key: String, _ expected: Bool) -> Bool {
+        guard let number = values[key] as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+        return number.boolValue == expected
+    }
+
+    private static func administratorRule(_ values: NSDictionary, timeout seconds: Int32) -> Bool {
         guard values["class"] as? String == "user", values["group"] as? String == "admin",
-              flag("authenticate-user", true), flag("shared", false),
-              flag("session-owner", false, optional: true),
+              flag(values, "authenticate-user", true), flag(values, "shared", false),
+              values["session-owner"] == nil || flag(values, "session-owner", false),
               let timeout = values["timeout"] as? NSNumber, CFGetTypeID(timeout) != CFBooleanGetTypeID(),
-              timeout.compare(0) == .orderedSame,
+              timeout.compare(NSNumber(value: seconds)) == .orderedSame,
               values["rule"] == nil, values["mechanisms"] == nil else { return false }
         return true
+    }
+
+    public static func strict(_ values: NSDictionary) -> Bool {
+        administratorRule(values, timeout: 0)
+    }
+
+    // PacketLogger can update a pre-existing rule without replacing its original
+    // identifier or signing requirement. Borrow this policy only, never install it.
+    public static func canBorrowPacketLoggerRule(_ values: NSDictionary) -> Bool {
+        let keys: Set<String> = [
+            "class", "group", "authenticate-user", "shared", "session-owner", "allow-root",
+            "timeout", "tries", "identifier", "requirement", "version", "created", "modified",
+            "default-prompt", "default-button", "comment"
+        ]
+        guard administratorRule(values, timeout: .max), flag(values, "allow-root", true),
+              flag(values, "session-owner", false),
+              let fields = values.allKeys as? [String], keys.isSuperset(of: fields),
+              let owner = values["identifier"] as? String,
+              let requirement = values["requirement"] as? String else { return false }
+        switch owner {
+        case "com.apple.PacketLogger":
+            return requirement == "identifier \"com.apple.PacketLogger\" and anchor apple"
+        case app, service:
+            return requirement == "identifier \"\(owner)\"" || requirement == self.requirement(for: owner)
+        default:
+            return false
+        }
+    }
+
+    public static func canUseExistingRule(_ values: NSDictionary, client: String) -> Bool {
+        accepts(values, client: client) || (client == app && canBorrowPacketLoggerRule(values))
     }
 
     public static func accepts(_ values: NSDictionary, client: String) -> Bool {
@@ -130,11 +165,10 @@ public struct FoxMicAuthorizationLease {
     public init() {}
 
     public mutating func adopt(_ rule: NSDictionary, created: Bool) -> Bool {
-        guard FoxMicHCI.accepts(rule, client: FoxMicHCI.app) else { return false }
-        if created {
-            guard rule["identifier"] as? String == FoxMicHCI.service else { return false }
-            owned = rule.copy() as? NSDictionary
-        }
+        guard created else { return FoxMicHCI.canUseExistingRule(rule, client: FoxMicHCI.app) }
+        guard FoxMicHCI.accepts(rule, client: FoxMicHCI.app),
+              rule["identifier"] as? String == FoxMicHCI.service else { return false }
+        owned = rule.copy() as? NSDictionary
         return true
     }
 

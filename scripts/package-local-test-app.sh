@@ -115,7 +115,8 @@ plist="$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$next_build" "$plist"
 plutil -insert SayAllSourceDirty -bool "$dirty" "$plist"
 if [[ "$CODE_SIGN_IDENTITY" == - ]]; then
-  codesign --force --timestamp=none --sign - \
+  plutil -insert FoxMicLocalService -bool true "$plist"
+  codesign --force --options runtime --timestamp=none --sign - \
     --requirements '=designated => identifier "com.ifoxox.FoxMic"' \
     --entitlements "$ROOT/packaging/app.entitlements" "$app"
 else

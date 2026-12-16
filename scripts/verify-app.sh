@@ -160,11 +160,17 @@ case "$SAYALL_SIRI_REMOTE_INCLUDED" in
       codesign --verify --strict -R='identifier "com.ifoxox.FoxMic.SiriRemote"' "$fox_service"
       test "$(lipo -archs "$fox_service")" = "$RELEASE_ARCH"
       test -x "$APPLE_REMOTE_AUDIO_HELPER"
-      test -f "$OPUS_DYLIB"
+      test ! -e "$OPUS_DYLIB"
+      test -s "$APP/Contents/Resources/Opus-LICENSE.txt"
       codesign --verify --strict "$APPLE_REMOTE_AUDIO_HELPER"
-      codesign --verify --strict "$OPUS_DYLIB"
       test "$(lipo -archs "$APPLE_REMOTE_AUDIO_HELPER")" = "$RELEASE_ARCH"
-      test "$(lipo -archs "$OPUS_DYLIB")" = "$RELEASE_ARCH"
+      for executable in "$BINARY" "$APPLE_REMOTE_AUDIO_HELPER"; do
+        dependencies="$(otool -L "$executable")"
+        if [[ "$dependencies" == *libopus*.dylib* ]]; then
+          print -u2 "Local audio must use static Opus"
+          exit 1
+        fi
+      done
     else
       test ! -e "$APPLE_REMOTE_AUDIO_HELPER"
       test ! -e "$OPUS_DYLIB"
@@ -593,7 +599,7 @@ if [[ "$REQUIRE_DEVELOPER_ID_SIGNING" == "1" ]]; then
     )
   fi
   if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
-    signed_components+=("$APPLE_REMOTE_AUDIO_HELPER" "$OPUS_DYLIB" "$fox_service")
+    signed_components+=("$APPLE_REMOTE_AUDIO_HELPER" "$fox_service")
   fi
   for signed_component in "${signed_components[@]}"; do
     COMPONENT_SIGNATURE_DETAILS="$(codesign -dvvv "$signed_component" 2>&1)"

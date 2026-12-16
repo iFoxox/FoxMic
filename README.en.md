@@ -28,19 +28,18 @@ The microphone test shows levels from the selected Mac input for up to 30 second
 
 ## Build on Apple Silicon
 
-Use macOS 14 or later and a Swift 6.2 toolchain. The first build downloads Opus.
+Use macOS 14 or later and a Swift 6.2 toolchain. The first build downloads and verifies the Opus source. The app and audio helper link Opus statically, so no separate decoder installation is needed.
 
 ```sh
-scripts/build-apple-remote-opus.sh
 SAYALL_PRIVATE_PLATFORM_MODE=public SAYALL_BUILD_CHANNEL=public CONFIGURATION=debug scripts/build-app.sh
 codesign --verify --deep --strict dist/FoxMic.app
 ```
 
 Open `dist/FoxMic.app`, pair your remote and follow the permission prompts. For voice input, select the same virtual audio device in FoxMic and your dictation app. An existing MiRemoteV 2ch or BlackHole 2ch device works. This build does not install drivers.
 
-Enable Siri Remote in the connection page’s device and audio details. After a failed authorization, click Reconnect and follow the macOS prompt. Local builds use system authorization directly. Developer-signed builds also offer an optional FoxMic service that can be removed independently. Neither mode requires SayAll.
+Click Install Service in Device & Audio Details. For personal builds, install FoxMic at `/Applications/FoxMic.app`. Administrator approval binds the service to the current build. Approve it again after updates. Team-signed builds still use macOS background item management. Enable Siri Remote and click Reconnect to authorize Bluetooth audio separately. Disable Siri Remote and use Remove Service to uninstall.
 
-If prompted for an Apple Bluetooth diagnostics profile, follow the link in FoxMic. Diagnostics may include traffic from other devices. Turn them off and remove the profile when done.
+The service temporarily adjusts live Bluetooth diagnostics and restores its changes on disconnect. Diagnostics may include other devices’ traffic. Turn off Siri Remote when done. FoxMic does not bundle or automatically install a configuration profile. Voice capture still requires macOS to supply a live audio stream after authorization.
 
 ## Updates and data
 

@@ -582,6 +582,14 @@ DEFAULT_CACHE_PATH="/private/tmp/remote-mic-swiftpm-cache/$VERSION-$BUILD/$RELEA
 BUILD_SCRATCH_PATH="${REMOTE_MIC_BUILD_SCRATCH_PATH:-$DEFAULT_SCRATCH_PATH}"
 BUILD_CACHE_PATH="${REMOTE_MIC_BUILD_CACHE_PATH:-$DEFAULT_CACHE_PATH}"
 
+LOCAL_SIRI_AUDIO=false
+unset FOXMIC_STATIC_OPUS_ROOT
+if [[ "$SAYALL_PRIVATE_PLATFORM_MODE" == public && "$SAYALL_SIRI_REMOTE_INCLUDED" != true ]]; then
+  LOCAL_SIRI_AUDIO=true
+  FOXMIC_STATIC_OPUS_ROOT="$("$ROOT/scripts/build-apple-remote-opus.sh" --static)"
+  test -s "$FOXMIC_STATIC_OPUS_ROOT/lib/libopus.a"
+  export FOXMIC_STATIC_OPUS_ROOT
+fi
 run_release_stage app-swift-build "$RELEASE_SWIFT_BUILD_TIMEOUT_SECONDS" \
   xcrun swift build \
   --disable-keychain \
@@ -603,10 +611,14 @@ if [[ "$SAYALL_PRIVATE_ARTIFACT_INCLUDED" != "true" ]]; then
   APPLE_REMOTE_AUDIO_HELPER_PATH="$BIN_DIR/AppleRemoteAudioCapture"
   APPLE_REMOTE_HCI_SERVICE_PATH="$BIN_DIR/AppleRemoteHCIService"
 fi
-LOCAL_SIRI_AUDIO=false
-if [[ "$SAYALL_PRIVATE_PLATFORM_MODE" == public && "$SAYALL_SIRI_REMOTE_INCLUDED" != true ]]; then
-  LOCAL_SIRI_AUDIO=true
+if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
   test -x "$BIN_DIR/FoxMicSiriService"
+  for executable in "$BIN_PATH" "$APPLE_REMOTE_AUDIO_HELPER_PATH"; do
+    nm -U "$executable" | grep -E ' [Tt] _opus_decode$' >/dev/null || {
+      print -u2 "Missing static Opus decoder in ${executable:t}"
+      exit 1
+    }
+  done
 fi
 if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" && "$SAYALL_PRIVATE_ARTIFACT_INCLUDED" != "true" ]]; then
   SIRI_HCI_SCRATCH_PATH="$BUILD_SCRATCH_PATH/siri-hci-helper"
@@ -824,7 +836,10 @@ if [[ "$REQUIRE_EARLY_ACCESS_CONFIGURATION" == "1" ]]; then
   fi
 fi
 mkdir -p "$APP_DIR/Contents/Frameworks"
-if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == true || "$LOCAL_SIRI_AUDIO" == true ]]; then
+if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
+  ditto --norsrc --noextattr --noqtn --noacl "$FOXMIC_STATIC_OPUS_ROOT/COPYING" \
+    "$APP_DIR/Contents/Resources/Opus-LICENSE.txt"
+elif [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == true ]]; then
   OPUS_DYLIB=""
   # 与 build-apple-remote-opus.sh 的缓存布局保持一致；两处版本号必须同步，
   # 不一致时下面的候选列表只会找不到文件并提示运行构建脚本，不会静默用错版本。
@@ -983,7 +998,6 @@ if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
     "$APP_DIR/Contents/Helpers/FoxMicSiriService"
   codesign "$local_signing[@]" --identifier com.ifoxox.FoxMic.AudioCapture \
     "$APP_DIR/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
-  codesign "$local_signing[@]" "$APP_DIR/Contents/Frameworks/libopus.0.dylib"
 fi
 if [[ "$SIGNING_IDENTITY" != "-" ]]; then
   run_release_stage app-codesign-mcp-helper "$RELEASE_CODESIGN_TIMEOUT_SECONDS" \

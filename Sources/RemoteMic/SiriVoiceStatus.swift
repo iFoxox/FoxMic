@@ -17,6 +17,9 @@ struct SiriVoiceStatus {
         case "local.siri.not_retained": return "local.siri.card.not_retained"
         case "local.siri.cancelled": return "local.siri.card.cancelled"
         case "local.siri.starting": return "local.siri.card.starting"
+        case "local.siri.local_timeout", "local.siri.profile": return "local.siri.card.stream"
+        case "local.siri.service.available", "local.siri.service.error", "local.siri.service.restore",
+             "local.siri.service.missing", "local.siri.service.outdated", "local.siri.service.pending": return "local.siri.card.service"
         default: return status.contains("authorization_") ? "local.siri.card.authorization" : nil
         }
     }
@@ -33,6 +36,11 @@ struct SiriVoiceStatus {
         case "unavailable:hci_voice_tracing_disabled": return "local.siri.profile"
         case "unavailable:authorization_service_pending": return "local.siri.service.pending"
         case "unavailable:hci_service_missing": return "local.siri.service.missing"
+        case "unavailable:hci_service_not_installed": return "local.siri.service.available"
+        case "unavailable:hci_service_outdated": return "local.siri.service.outdated"
+        case "unavailable:hci_local_stream_timeout": return "local.siri.local_timeout"
+        case "unavailable:hci_restore_failed": return "local.siri.service.restore"
+        case let value where value.hasPrefix("unavailable:hci_"): return "local.siri.service.error"
         case "unavailable:packet_stream_authorization_timed_out": return "local.siri.timeout"
         case "unavailable:packet_stream_authorization_confirmation_timed_out": return "local.siri.confirmation_timeout"
         case "unavailable:packet_stream_authorization_rejected": return "local.siri.rejected"
