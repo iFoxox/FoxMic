@@ -930,15 +930,7 @@ struct OnboardingView: View {
         compact: Bool
     ) -> some View {
         let actionID = "control-source.\(card.id)"
-        let isSelected: Bool
-        switch card {
-        case let .xiaomi(model):
-            isSelected = settings.onboardingControlSource == .xiaomiRemote &&
-                settings.onboardingXiaomiRemoteModel == model
-        case let .apple(generation):
-            isSelected = settings.onboardingControlSource == .siriRemote &&
-                settings.onboardingAppleRemoteGeneration == generation
-        }
+        let isSelected = card == selectedPhysicalCard
         return onboardingActionButton(id: actionID) {
             switch card {
             case let .xiaomi(model):
@@ -990,6 +982,7 @@ struct OnboardingView: View {
                         lineWidth: 1
                     )
             }
+            .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
     }
@@ -1008,46 +1001,16 @@ struct OnboardingView: View {
         }
     }
 
-    @ViewBuilder
     private func physicalCardThumbnail(
         _ card: OnboardingPhysicalRemoteCard,
         compact: Bool
     ) -> some View {
-        switch card {
-        case let .xiaomi(model):
-            let photoKind = OnboardingRemotePhotoKind.resolve(
-                source: .xiaomiRemote,
-                selectedModel: nil,
-                onboardingXiaomiModel: model
-            )
-            if case let .bundled(resourceName) = photoKind,
-               let image = bundledRemoteImage(resourceName: resourceName) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: compact ? 36 : 42, height: compact ? 60 : 72)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            } else {
-                Image(systemName: "appletvremote.gen4.fill")
-                    .font(.system(size: compact ? 19 : 21, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: compact ? 34 : 40, height: compact ? 34 : 40)
-                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
-            }
-        case .apple:
-            #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
-            SiriRemoteConnectionPhoto()
-                .scaleEffect(compact ? 0.32 : 0.38)
-                .frame(width: compact ? 36 : 42, height: compact ? 60 : 72)
-                .clipped()
-            #else
-            Image(systemName: "appletvremote.gen4.fill")
-                .font(.system(size: compact ? 19 : 21, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: compact ? 34 : 40, height: compact ? 34 : 40)
-                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
-            #endif
-        }
+        Image(nsImage: FoxRemoteGeometry.thumbnail(card.model))
+            .resizable()
+            .scaledToFit()
+            .frame(width: compact ? 36 : 42, height: compact ? 60 : 72)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
     }
 
     private var availableAlternativeControlSources: [OnboardingControlSource] {
@@ -1123,52 +1086,15 @@ struct OnboardingView: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder
     private func controlSourceThumbnail(
         _ source: OnboardingControlSource,
         emphasized: Bool
     ) -> some View {
-        switch source {
-        case .xiaomiRemote:
-            let photoKind = OnboardingRemotePhotoKind.resolve(
-                source: .xiaomiRemote,
-                selectedModel: settings.selectedRemoteProfile?.model,
-                onboardingXiaomiModel: settings.onboardingXiaomiRemoteModel
-            )
-            if case let .bundled(resourceName) = photoKind,
-               let image = bundledRemoteImage(resourceName: resourceName) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: emphasized ? 42 : 30, height: emphasized ? 72 : 50)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            } else {
-                Image(systemName: controlSourceIcon(source))
-                    .font(.system(size: emphasized ? 21 : 17, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: emphasized ? 40 : 34, height: emphasized ? 40 : 34)
-                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
-            }
-        case .siriRemote:
-            #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
-            SiriRemoteConnectionPhoto()
-                .scaleEffect(emphasized ? 0.38 : 0.28)
-                .frame(width: emphasized ? 42 : 34, height: emphasized ? 72 : 52)
-                .clipped()
-            #else
-            Image(systemName: controlSourceIcon(source))
-                .font(.system(size: emphasized ? 21 : 17, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: emphasized ? 40 : 34, height: emphasized ? 40 : 34)
-                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
-            #endif
-        default:
-            Image(systemName: controlSourceIcon(source))
-                .font(.system(size: emphasized ? 21 : 17, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: emphasized ? 40 : 34, height: emphasized ? 40 : 34)
-                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
-        }
+        Image(systemName: controlSourceIcon(source))
+            .font(.system(size: emphasized ? 21 : 17, weight: .medium))
+            .foregroundStyle(Color.accentColor)
+            .frame(width: emphasized ? 40 : 34, height: emphasized ? 40 : 34)
+            .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var gestureModeChoice: some View {
@@ -2921,30 +2847,58 @@ struct OnboardingView: View {
         }
     }
 
+    private var selectedPhysicalCard: OnboardingPhysicalRemoteCard? {
+        .selected(source: settings.onboardingControlSource,
+                  xiaomiModel: settings.onboardingXiaomiRemoteModel,
+                  appleGeneration: settings.onboardingAppleRemoteGeneration)
+    }
+
     private var remoteIllustration: some View {
-        VStack(spacing: 16) {
-            onboardingRemotePhoto
+        let choosing = settings.onboardingStep == .remoteAvailability
+        let connecting = settings.onboardingStep == .remote
+        let pairing = connecting && !selectedControlConnected
+        let previewHeight: CGFloat = connecting ? 450 : (choosing ? 410 : 300)
+        return VStack(spacing: 16) {
+            if let card = selectedPhysicalCard {
+                FoxRemoteModel(
+                    kind: card.model,
+                    roll: connecting ? -0.08 : -0.21,
+                    showsPortControl: choosing,
+                    showsPairingKeys: pairing
+                )
+                .frame(width: 320, height: previewHeight)
+                .onAppear {
+                    AppLogger.shared.write(
+                        "ONBOARDING PREVIEW phase=appeared step=\(settings.onboardingStep.rawValue) " +
+                        "model=\(card.model.rawValue) pairing_keys=\(pairing)"
+                    )
+                }
+                // Enter each step facing forward even if the previous preview showed the port.
+                .id(card.id)
+                .id(settings.onboardingStep)
+                if choosing {
+                    Text(verbatim: FoxRemoteGeometry.code(card.model))
+                        .font(.system(size: 16, weight: .semibold))
+                    Text(verbatim: localization.text("fox.remote.drag"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 340)
+                }
+            } else if settings.onboardingControlSource == .chromecastRemote {
+                #if SAYALL_CHROMECAST_ENABLED && canImport(SayAllChromecast)
+                ChromecastConnectionPhoto()
+                    .scaleEffect(1.8)
+                    .frame(width: 190, height: 360)
+                #else
+                remotePhotoPlaceholder
+                #endif
+            } else {
+                remoteAvailabilityIllustration
+            }
             sideStatusPanel
         }
         .padding(28)
-    }
-
-    /// 连接页已经把连接与按键结果写在左栏状态卡里，右栏不再重复同一组检查。
-    /// 去掉右栏面板后遥控器可以放大，配对步骤也能直接落在遥控器图上。
-    private var remotePhotoDisplayWidth: CGFloat {
-        settings.onboardingStep == .remote ? 300 : 190
-    }
-
-    private var shouldShowXiaomiHomeMenuHoldAnimation: Bool {
-        settings.onboardingStep == .remote &&
-            settings.onboardingControlSource == .xiaomiRemote &&
-            !selectedControlConnected
-    }
-
-    private var shouldShowSiriPairingHoldAnimation: Bool {
-        settings.onboardingStep == .remote &&
-            settings.onboardingControlSource == .siriRemote &&
-            !selectedControlConnected
     }
 
     @ViewBuilder
@@ -2956,60 +2910,6 @@ struct OnboardingView: View {
             controlMethodIllustration
         case .unselected:
             remoteAvailabilityIllustration
-        }
-    }
-
-    @ViewBuilder
-    private var onboardingRemotePhoto: some View {
-        switch OnboardingRemotePhotoKind.resolve(
-            source: settings.onboardingControlSource,
-            selectedModel: settings.selectedRemoteProfile?.model,
-            onboardingXiaomiModel: settings.onboardingXiaomiRemoteModel
-        ) {
-        case let .bundled(resourceName):
-            if let image = bundledRemoteImage(resourceName: resourceName) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(
-                        width: remotePhotoDisplayWidth,
-                        height: remotePhotoDisplayWidth * 1.5
-                    )
-                    .shadow(color: .black.opacity(0.20), radius: 16, y: 10)
-                    .overlay {
-                        if shouldShowXiaomiHomeMenuHoldAnimation {
-                            XiaomiHomeMenuHoldAnimation()
-                        }
-                    }
-            } else {
-                remotePhotoPlaceholder
-            }
-        case .siriRemote:
-            #if SAYALL_SIRI_REMOTE_ENABLED && canImport(SayAllSiriRemote)
-            SiriRemoteConnectionPhoto()
-                .overlay {
-                    if shouldShowSiriPairingHoldAnimation {
-                        SiriRemotePairingHoldAnimation()
-                    }
-                }
-                .scaleEffect(settings.onboardingStep == .remote ? 2.5 : 1.8)
-                .frame(
-                    width: settings.onboardingStep == .remote ? 300 : 190,
-                    height: settings.onboardingStep == .remote ? 450 : 360
-                )
-            #else
-            remotePhotoPlaceholder
-            #endif
-        case .chromecastRemote:
-            #if SAYALL_CHROMECAST_ENABLED && canImport(SayAllChromecast)
-            ChromecastConnectionPhoto()
-                .scaleEffect(1.8)
-                .frame(width: 190, height: 360)
-            #else
-            remotePhotoPlaceholder
-            #endif
-        case .placeholder:
-            remotePhotoPlaceholder
         }
     }
 
@@ -3035,10 +2935,18 @@ struct OnboardingView: View {
 
     private var remoteAvailabilityIllustration: some View {
         VStack(spacing: 24) {
-            Image(systemName: "appletvremote.gen4.fill")
-                .font(.system(size: 150, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-                Text(verbatim: localization.text("onboarding.remote_availability.illustration"))
+            HStack(spacing: -64) {
+                ForEach(availablePhysicalControlCards) { card in
+                    Image(nsImage: FoxRemoteGeometry.thumbnail(card.model))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 144, height: 240)
+                        .shadow(color: .black.opacity(0.16), radius: 6, x: 4, y: 9)
+                }
+            }
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+            Text(verbatim: localization.text("onboarding.remote_availability.illustration"))
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.secondary)
         }
@@ -3985,16 +3893,6 @@ struct OnboardingView: View {
             return localization.text("onboarding.voice_test.receiving")
         }
         return localization.text("onboarding.voice_test.waiting_voice")
-    }
-
-    private func bundledRemoteImage(resourceName: String) -> NSImage? {
-        guard let url = RemoteMicResourceBundle.mainOrDevelopment.url(
-            forResource: resourceName,
-            withExtension: "png"
-        ) else {
-            return nil
-        }
-        return NSImage(contentsOf: url)
     }
 
     private func voiceToolIcon(_ tool: OnboardingVoiceTool) -> String {
@@ -5696,92 +5594,6 @@ private final class OnboardingTranscriptScrollView: NSScrollView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         didMoveToWindowHandler?()
-    }
-}
-
-/// 在遥控器图的指定按键上同步呼吸。两个遥控器只在坐标、直径和内容尺寸上不同，
-/// 视觉节奏共用一套实现，避免两套动画在交互页上出现速度或透明度差异。
-/// 坐标是相对图片容器的归一化值，窗口放大或缩小时圆环随图片一起缩放。
-private struct OnboardingHoldPulsePair: View {
-    let points: [UnitPoint]
-    let diameterRatio: CGFloat
-    let minimumDiameter: CGFloat
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isPressed = false
-
-    var body: some View {
-        GeometryReader { proxy in
-            let diameter = max(minimumDiameter, proxy.size.width * diameterRatio)
-            ZStack {
-                ForEach(Array(points.enumerated()), id: \.offset) { _, point in
-                    indicator(at: point, diameter: diameter, in: proxy.size)
-                }
-            }
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                    isPressed = true
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func indicator(
-        at point: UnitPoint,
-        diameter: CGFloat,
-        in size: CGSize
-    ) -> some View {
-        ZStack {
-            Circle()
-                .fill(Color.accentColor.opacity(isPressed ? 0.45 : 0.16))
-            Circle()
-                .stroke(
-                    Color.accentColor.opacity(isPressed ? 0.95 : 0.5),
-                    lineWidth: 2
-                )
-        }
-        .frame(width: diameter, height: diameter)
-        .scaleEffect(isPressed ? 1.06 : 0.98)
-        .shadow(
-            color: Color.accentColor.opacity(isPressed ? 0.55 : 0.18),
-            radius: isPressed ? 6 : 2
-        )
-        .position(x: size.width * point.x, y: size.height * point.y)
-    }
-}
-
-/// 小米遥控器首次配对时，在 Home 与 Menu 两颗实体键上同时呼吸，
-/// 把左栏「同时长按」的文字变成遥控器上可直接对位的动作。
-private struct XiaomiHomeMenuHoldAnimation: View {
-    // 坐标按图片原始 1024 × 1536 的按键中心归一化。RC001 与 RC003 的按键位置
-    // 相差不到 1pt，取共同值即可；圆环直径贴合按键本体，避免盖到相邻按键。
-    private static let homeButton = UnitPoint(x: 0.428, y: 0.471)
-    private static let menuButton = UnitPoint(x: 0.428, y: 0.557)
-
-    var body: some View {
-        OnboardingHoldPulsePair(
-            points: [Self.homeButton, Self.menuButton],
-            diameterRatio: 0.116,
-            minimumDiameter: 32
-        )
-    }
-}
-
-/// 苹果遥控器首次配对时，在「返回 + 音量加」组合上同时呼吸。
-/// 坐标基于 SayAllSiriRemote 的 82 × 166 缩略图容器；图片本体按比例居中。
-private struct SiriRemotePairingHoldAnimation: View {
-    private static let backButton = UnitPoint(x: 0.3827, y: 0.3731)
-    private static let volumeUpButton = UnitPoint(x: 0.5985, y: 0.4741)
-
-    var body: some View {
-        OnboardingHoldPulsePair(
-            points: [Self.backButton, Self.volumeUpButton],
-            diameterRatio: 0.152,
-            minimumDiameter: 12
-        )
     }
 }
 

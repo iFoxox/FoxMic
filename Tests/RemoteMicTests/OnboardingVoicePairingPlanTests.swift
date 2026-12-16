@@ -91,43 +91,24 @@ struct OnboardingVoicePairingPlanTests {
         #expect(resumed.isOnboardingComplete)
     }
 
-    @Test func selectedRemotePhotoFollowsTheControlSource() {
-        #expect(
-            OnboardingRemotePhotoKind.resolve(
-                source: .xiaomiRemote,
-                selectedModel: nil
-            ) == .bundled(resourceName: "RC003-remote-photo")
-        )
-        #expect(
-            OnboardingRemotePhotoKind.resolve(
-                source: .xiaomiRemote,
-                selectedModel: .rc001
-            ) == .bundled(resourceName: "RC001-remote-photo")
-        )
-        #expect(
-            OnboardingRemotePhotoKind.resolve(
-                source: .xiaomiRemote,
-                selectedModel: .rc003
-            ) == .bundled(resourceName: "RC003-remote-photo")
-        )
-        #expect(
-            OnboardingRemotePhotoKind.resolve(
-                source: .siriRemote,
-                selectedModel: nil
-            ) == .siriRemote
-        )
-        #expect(
-            OnboardingRemotePhotoKind.resolve(
-                source: .chromecastRemote,
-                selectedModel: nil
-            ) == .chromecastRemote
-        )
-        #expect(
-            OnboardingRemotePhotoKind.resolve(
-                source: .xiaomiRemote,
-                selectedModel: .unknown
-            ) == .bundled(resourceName: "RC003-remote-photo")
-        )
+    @Test func remotePreviewFollowsTheSelectedCardOnly() {
+        let cards = OnboardingPhysicalRemoteCard.ordered(availableSources: [.xiaomiRemote, .siriRemote])
+        #expect(cards.map(\.model) == [.rc003, .rc001, .appleSiriRemoteA2854, .appleSiriRemoteA2540])
+        for model in OnboardingXiaomiRemoteModel.allCases {
+            #expect(OnboardingPhysicalRemoteCard.selected(
+                source: .xiaomiRemote, xiaomiModel: model, appleGeneration: .generation6
+            ) == .xiaomi(model))
+        }
+        for generation in OnboardingAppleRemoteGeneration.allCases {
+            #expect(OnboardingPhysicalRemoteCard.selected(
+                source: .siriRemote, xiaomiModel: .rc001, appleGeneration: generation
+            ) == .apple(generation))
+        }
+        for source in OnboardingControlSource.allCases {
+            #expect(OnboardingPhysicalRemoteCard.selected(
+                source: source, xiaomiModel: nil, appleGeneration: nil
+            ) == nil)
+        }
     }
 
     @Test func verifiedBindingWinsDuringOnboardingRerun() throws {

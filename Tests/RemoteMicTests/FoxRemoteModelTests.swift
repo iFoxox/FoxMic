@@ -13,6 +13,41 @@ struct FoxRemoteModelTests {
         #expect(FoxRemoteGeometry.code(.unknown) == "Bluetooth")
     }
 
+    @Test func onboardingThumbnailsReuseOneRenderPerModel() {
+        _ = NSApplication.shared
+        for kind in FoxRemoteGeometry.catalog {
+            let image = FoxRemoteGeometry.thumbnail(kind)
+            #expect(image.isValid)
+            #expect(FoxRemoteGeometry.thumbnail(kind) === image)
+        }
+    }
+
+    @Test func pairingRingsTrackBothKeysAndStopWhenConnected() throws {
+        for kind in FoxRemoteGeometry.catalog {
+            let scene = FoxRemoteGeometry.build(kind)
+            let body = try #require(scene.rootNode.childNode(withName: "handset", recursively: false))
+            FoxRemoteGeometry.setPairingKeys(in: scene, kind: kind, visible: true, animated: true)
+            let pulse = try #require(body.childNode(withName: "pairing", recursively: false))
+            #expect(pulse.hasActions)
+            FoxRemoteGeometry.setPairingKeys(in: scene, kind: kind, visible: true, animated: true)
+            #expect(body.childNode(withName: "pairing", recursively: false) === pulse)
+            FoxRemoteGeometry.setPairingKeys(in: scene, kind: kind, visible: true, animated: false)
+            let fixed = try #require(body.childNode(withName: "pairing", recursively: false))
+            #expect(!fixed.hasActions)
+            #expect(fixed.childNodes.count == 2)
+            let keys = kind.isAppleSiriRemote ? ["chevron.left", "plus"] : ["house", "line.3.horizontal"]
+            for key in keys {
+                let mark = try #require(body.childNode(withName: "mark-" + key, recursively: false))
+                let ring = try #require(fixed.childNode(withName: key, recursively: false))
+                #expect(ring.position.x == mark.position.x)
+                #expect(ring.position.y == mark.position.y)
+                #expect(ring.position.z > mark.position.z)
+            }
+            FoxRemoteGeometry.setPairingKeys(in: scene, kind: kind, visible: false, animated: false)
+            #expect(body.childNode(withName: "pairing", recursively: false) == nil)
+        }
+    }
+
     @Test func eachModelCanRotateAsOneWithoutMovingTheCamera() throws {
         for kind in FoxRemoteGeometry.catalog {
             let root = FoxRemoteGeometry.build(kind).rootNode
