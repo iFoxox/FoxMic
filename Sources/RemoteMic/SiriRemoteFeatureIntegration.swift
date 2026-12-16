@@ -226,7 +226,75 @@ final class SiriRemoteFeatureIntegration {
     private var audio: AppleRemoteAudioClient?
     private var running = false
     private var customMapping = false
-    private var devices = Set<RemoteHardwareDeviceIdentity>()
+    private var devices: [RemoteHardwareDeviceIdentity: AppleSiriRemoteAdapter.Connection] = [:]
+    private var powerTimer: DispatchSourceTimer?
+    private var powerGeneration: UInt64 = 0
+    private var powerReadPending = false
+    private var lastPower: [RemoteHardwareDeviceIdentity: SiriRemoteBatteryReader.Reading]?
+    private var lastPowerError: SiriRemoteBatteryReader.Failure?
+    private let powerLogger: (String) -> Void
+
+    private func resetPowerMonitoring() {
+        powerGeneration &+= 1
+        powerTimer?.cancel()
+        powerTimer = nil
+        lastPower = nil
+        lastPowerError = nil
+        guard running, !devices.isEmpty else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now(), repeating: .seconds(30), leeway: .seconds(2))
+        timer.setEventHandler { [weak self] in self?.refreshPower() }
+        powerTimer = timer
+        timer.resume()
+    }
+
+    private func refreshPower() {
+        guard !powerReadPending, running, !devices.isEmpty else { return }
+        powerReadPending = true
+        let generation = powerGeneration
+        let names = devices.mapValues(\.powerSourceNames)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = SiriRemoteBatteryReader.read().map { SiriRemoteBatteryReader.matches($0, names: names) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                powerReadPending = false
+                guard generation == powerGeneration else {
+                    refreshPower()
+                    return
+                }
+                switch result {
+                case .success(let readings):
+                    if lastPowerError != nil { powerLogger("APPLE REMOTE POWER phase=read result=recovered") }
+                    lastPowerError = nil
+                    publishPower(readings)
+                case .failure(let error):
+                    if lastPowerError != error {
+                        powerLogger("APPLE REMOTE POWER phase=read result=failed reason=\(error.rawValue)")
+                    }
+                    lastPowerError = error
+                    publishPower([:])
+                }
+            }
+        }
+    }
+
+    private func publishPower(_ readings: [RemoteHardwareDeviceIdentity: SiriRemoteBatteryReader.Reading]) {
+        guard lastPower != readings else { return }
+        for (device, connection) in devices {
+            let reading = readings[device]
+            guard lastPower == nil || reading != lastPower?[device] else { continue }
+            onPowerSnapshot?(.init(
+                device: Self.identity(device), model: connection.model, level: reading?.level,
+                powerState: reading?.state ?? .unknown, observedAtUptime: ProcessInfo.processInfo.systemUptime,
+                availability: reading == nil ? .unavailable : .available, source: "macos_accessory"
+            ))
+        }
+        lastPower = readings
+        var capabilities: SiriRemoteDeclaredCapabilities = [.controlEdges, .voiceStream]
+        if !readings.isEmpty { capabilities.insert(.batteryLevel) }
+        if readings.values.contains(where: { $0.state != .unknown }) { capabilities.insert(.powerState) }
+        onDeclaredCapabilitiesChange?(capabilities)
+    }
 
     private static func identity(_ device: RemoteHardwareDeviceIdentity) -> SiriRemoteDeviceIdentity {
         .init(adapterID: device.adapterID, instanceToken: device.instanceID)
@@ -338,15 +406,17 @@ final class SiriRemoteFeatureIntegration {
             ))
         }
         #elseif LOCAL_SIRI_REMOTE
+        powerLogger = logger
         adapter = AppleSiriRemoteAdapter(logger: logger)
         adapter.onConnection = { [weak self] connection in
             guard let self else { return }
-            if connection.isConnected { devices.insert(connection.device) }
-            else { devices.remove(connection.device) }
+            if connection.isConnected { devices[connection.device] = connection }
+            else { devices.removeValue(forKey: connection.device) }
             onConnection?(.init(device: Self.identity(connection.device), model: connection.model,
                                 fingerprint: connection.fingerprint, isConnected: connection.isConnected))
             onDeclaredCapabilitiesChange?(devices.isEmpty ? [] : [.controlEdges, .voiceStream])
             updateAudio()
+            resetPowerMonitoring()
         }
         adapter.onControlEvent = { [weak self] event in
             guard let event = Self.localEvent(event) else { return }
@@ -383,6 +453,7 @@ final class SiriRemoteFeatureIntegration {
         running = false
         adapter.stop(reason: .adapterStopped, suppressNextRelease: false)
         devices.removeAll()
+        resetPowerMonitoring()
         updateAudio()
         #endif
     }

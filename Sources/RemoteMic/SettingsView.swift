@@ -4332,6 +4332,7 @@ struct SettingsView: View {
             settlesTransientStatus: !history && !SettingsVisualRenderingPolicy.isScreenshotHarness,
             selected: !history && settings.selectedRemoteProfileID == profile.id,
             batteryLevel: level, powerState: power,
+            lowBatteryThreshold: profile.model.lowBatteryThreshold,
             showsBattery: connected && (level != nil || power == .charging || power == .externalPower)
                 && RemoteBatteryPresentationPolicy.shouldShowBattery(model: profile.model, level: level, powerState: power),
             enableTitle: appleNeedsEnable ? localization.text(enableKey) : nil,

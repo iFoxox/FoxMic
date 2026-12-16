@@ -16,6 +16,36 @@ private func check(_ condition: @autoclosure () -> Bool, _ name: String) {
     }
 }
 
+do {
+    typealias Reader = SiriRemoteBatteryReader
+    let names: [Int: Set<String>] = [1: ["Remote A", "Alias"], 2: ["Remote B"]]
+    let report = """
+      -Unrelated (id=5) 97%; discharging present: true
+      -Remote A (id=6)	82%; discharging present: true
+      -Remote B (id=7) 19%; charging present: true
+    """
+    let power = Reader.matches(report, names: names)
+    check(power.count == 2 && power[1] == .init(level: 82, state: .onBattery),
+          "Siri battery isolates the matching accessory from other devices")
+    check(power[2] == .init(level: 19, state: .charging), "Siri battery identifies charging")
+    check(Reader.matches("-Alias (id=8) 100%; charged present: true", names: names)[1]
+          == .init(level: 100, state: .externalPower), "Siri battery shows external power")
+    check(Reader.matches("-Remote A (id=8) 0%; unknown present: true", names: names)[1]
+          == .init(level: 0, state: .unknown), "Siri battery preserves zero without assuming charge state")
+    check(["-1%; charging", "101%; discharging", "42%; charging present: false", "unknown", "20; charging"]
+          .allSatisfy { Reader.matches("-Remote A (id=6) " + $0, names: names).isEmpty },
+          "Siri battery hides invalid or missing readings")
+    check(Reader.matches(report, names: [1: Set(["Remote A"]), 2: Set(["Remote A"])]).isEmpty,
+          "Siri battery hides duplicate connected names")
+    check(Reader.matches(report + "\n-Alias (id=8) 32%; charging", names: names)[1] == nil,
+          "Siri battery hides conflicting accessory rows")
+    check(Reader.matches(report, names: [Int: Set<String>]()).isEmpty &&
+          Reader.matches("", names: names).isEmpty, "Siri battery clears absent or disconnected accessories")
+    check(XiaomiRemoteModel.appleSiriRemoteA2540.lowBatteryThreshold == 20 &&
+          XiaomiRemoteModel.appleSiriRemoteA2854.lowBatteryThreshold == 20 &&
+          XiaomiRemoteModel.rc003.lowBatteryThreshold == 11, "Siri low battery threshold preserves Xiaomi behavior")
+}
+
 let versionOne = ATVVCapabilities.parse(Data([0x0B, 0x01, 0x00, 0x02, 0x03, 0x00, 0x78]))
 check(
     versionOne?.version == 0x0100 &&

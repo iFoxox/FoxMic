@@ -216,6 +216,7 @@ struct RemoteDeviceCard: View {
     let selected: Bool
     let batteryLevel: Int?
     let powerState: RemotePowerState?
+    let lowBatteryThreshold: Int
     let showsBattery: Bool
     let enableTitle: String?
     let membershipTitle: String?
@@ -336,7 +337,7 @@ struct RemoteDeviceCard: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onSelect)
         }
-        .foregroundStyle(batteryLevel.map { $0 <= 10 ? Color.red : $0 <= 25 ? .orange : .secondary } ?? Color.secondary)
+        .foregroundStyle(batteryLevel.map { $0 < lowBatteryThreshold ? Color.red : $0 <= 25 ? .orange : .secondary } ?? Color.secondary)
     }
 
     private var batterySymbol: String {
