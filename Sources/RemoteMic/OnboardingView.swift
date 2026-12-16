@@ -2867,6 +2867,8 @@ struct OnboardingView: View {
                         .resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height * 0.53)
                         .clipped().mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .center))
                         .frame(maxHeight: .infinity, alignment: .bottom)
+                        // Clipping the scaled landscape doesn't limit its hit area to the right pane.
+                        .allowsHitTesting(false)
                 }
 
                 Circle()

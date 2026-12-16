@@ -2,6 +2,17 @@
 
 > 执行本手册或修改 Onboarding 前，先完整阅读跨平台产品规范 [`feature/first-run-onboarding/PRODUCT_SPEC.md`](../feature/first-run-onboarding/PRODUCT_SPEC.md) 和 [macOS 平台适配](../feature/first-run-onboarding/platform-macos.md)。未来 Windows 测试应从同一产品规范出发，并使用 [Windows 平台适配](../feature/first-run-onboarding/platform-windows.md) 建立独立测试手册。
 
+## FoxMic 欢迎页鼠标点击（2026-12-16）
+
+适用于修复欢迎页插图拦截点击的 macOS 构建。范围限于欢迎页装饰图的鼠标响应，布局、继续条件和设备选择不变。
+
+1. 在「连接」选择「连接新的设备」，保持默认窗口大小。点击「开始设置」外侧空白，应留在欢迎页。
+2. 用鼠标点击「开始设置」文字，应一次进入控制设备选择页。「上一步」应回到欢迎页。分别点击按钮左、右两端的内部留白，每次都应只前进一页。
+3. 对照本机 FoxMic 的 `runtime.log`。每次有效点击应依次出现 `kind=passed step=welcome` 和 `entered=remoteAvailability`。若页面停留、跳过选择页或一次点击重复推进，均判失败。按 Esc 可取消本次添加。
+4. `SAYALL_PRIVATE_PLATFORM_MODE=public swift test --disable-keychain --filter OnboardingFlowTests.welcomeStartReceivesMouseClicks` 向离屏生产窗口发送鼠标事件。直接调用 action 或只检查截图无法验证点击是否被拦截。
+
+实测记录与验证边界见[欢迎页点击问题](../Bugs/2026-12-16-onboarding-welcome-click.md)。
+
 ## FoxMic 取消添加设备（2026-12-15）
 
 1. 首次运行时检查欢迎页没有退出引导的按钮，Esc 不会进入主页面。无屏配置验证也不能跳过。
