@@ -1,0 +1,17 @@
+#!/bin/zsh
+set -eu
+# This optional package only installs a missing local device. It never upgrades
+# an existing driver or writes to another macOS volume.
+[[ "$3" == "/" ]] || exit 1
+driver=/Library/Audio/Plug-Ins/HAL/MiRemoteV2ch.driver
+if [[ -e "$driver" || -L "$driver" ]]; then
+  print -u2 "MiRemoteV 2ch already exists. Refresh audio devices in FoxMic."
+  exit 1
+fi
+arch="$(/usr/sbin/sysctl -in hw.optional.arm64 2>/dev/null || true)"
+variant="$(/usr/bin/plutil -extract ExpectedArchitecture raw -o - "${0:A:h}/release-variant.plist")"
+if [[ "$arch" == 1 ]]; then
+  [[ "$variant" == arm64 ]] || exit 1
+else
+  [[ "$variant" == x86_64 ]] || exit 1
+fi

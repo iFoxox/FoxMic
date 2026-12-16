@@ -7,15 +7,14 @@
 在 macOS 的仓库根目录运行，Apple Silicon 默认生成 `dist/FoxMic.app`。首次构建需要联网获取 Opus。只在本地测试，不要用它替换官方安装包。
 
 ```sh
-scripts/build-apple-remote-opus.sh
 SAYALL_PRIVATE_PLATFORM_MODE=public SAYALL_BUILD_CHANNEL=public CONFIGURATION=debug scripts/build-app.sh
 codesign --verify --deep --strict dist/FoxMic.app
 ```
 
-有完整 Xcode 时可运行以下针对性测试。指定包内库后会额外验证实际 Opus 解码。
+有完整 Xcode 时可运行以下针对性测试。指定与公开构建相同的静态 Opus 目录，以覆盖实际解码。
 
 ```sh
-SAYALL_OPUS_LIBRARY="$PWD/dist/FoxMic.app/Contents/Frameworks/libopus.0.dylib" \
+FOXMIC_STATIC_OPUS_ROOT="$(scripts/build-apple-remote-opus.sh --static)" \
 swift test --disable-keychain --filter 'LocalRemoteFeaturesTests|ButtonBindingConfigurationTests|AppleSiriRemoteAdapterTests|AppleRemoteAudioTests|SiriRemoteActivationTests|AppleRemotePacketLoggerLifecycleTests'
 ```
 
@@ -54,6 +53,64 @@ swift test --disable-keychain --filter 'LocalRemoteFeaturesTests|ButtonBindingCo
 ## Siri Remote 真机清单（待验证）
 
 1. 用蓝牙连接一只 Lightning A2540 或 USB-C A2854，在「设备连接」的「设备与音频详情」开启本地 Siri Remote。按系统提示允许输入监控、辅助功能和蓝牙。确认设备型号正确，多只同时连接应暂停音频。
-2. 本地包内置普通音频辅助进程和 Opus 库，不安装官方特权服务。音频依赖 macOS 蓝牙诊断接口，系统版本、诊断配置和管理员授权可能影响可用性。若提示缺少描述文件，参阅 [Apple 的 Bluetooth for macOS 说明](https://developer.apple.com/feedback-assistant/profiles-and-logs/?name=Bluetooth+Logging+Profile)。诊断可能涉及其他蓝牙流量，测试结束后关闭本地遥控器并移除不再需要的诊断配置。拒绝授权时应显示失败且允许重试。
+2. 本地包内置音频辅助进程，构建 11 起静态链接 Opus。上次授权失败时点「重新连接」。拒绝或超时后应允许重试，不能误报就绪。系统不开放实时音频时检查语音服务状态。狐麦不会代装系统描述文件。
 3. 选择已安装的虚拟音频设备，例如 MiRemoteV 2ch，并让目标语音输入工具使用同一设备。本地 App 包不替用户安装驱动或更改系统默认音频设备。
 4. 按住 Siri 键说话，核对非零输入电平、首字和尾字。松键应停止；快速再次按下、断开重连后再试，确认会话不串音。未准备好时不得触发空听写。实际收音和上屏结果以这一轮实机测试为准。
+
+### FoxMic 1.0.0 构建 12 苹果遥控器电量
+
+1. 在 Mac 上启用 Siri Remote，唤醒 A2540 或 A2854。打开「设备连接 → 设备与音频详情」，检查已连接卡片和状态菜单的百分比。与本机 `pmset -g accps` 中该配件的数值核对，勿分享含设备名称的命令输出。没有可靠读数时应隐藏电量。
+2. 在连接页保持至少 35 秒，给遥控器接上电源，等系统报告充电后确认出现闪电。拔线后在其他应用前台等待下一次刷新，切回狐麦核对。读数低于 20% 应为红色，20% 本身不标红。分别检查中英文、浅深色和最小窗口，文字不能挤掉电量。
+3. 同时连接小米遥控器，对照两台设备的不同读数，切换所选设备，核对读数不会交换。关闭 Siri Remote 或断开设备，确认旧电量立即消失。重连后重新获取。无法唯一匹配、命令失败或读数无效时不得显示其他设备或上次的电量。
+4. 更新后按下方流程重新批准本次语音服务。在自动刷新期间按住 Siri 键说话，确认按键不延迟，松键正常结束，检查连续录音和小米遥控器语音。查看本机狐麦日志中 `APPLE REMOTE POWER_BRIDGE` 的结果、电量、供电状态及 `APPLE REMOTE POWER` 的失败或恢复原因，不记录设备标识。
+5. `scripts/test.sh` 覆盖读数解析、低电阈值、多设备、同名冲突与缺失数据。自动化不能替代实机充电、断连重连和输出验证。任何串用电量、断开后残留或按键与语音回退均判失败。
+
+2026-12-16 在 Apple Silicon 上实测构建 12，A2540 卡片电量为 82%，与系统报告一致，供电状态为电池。小米 2 Pro 卡片同时显示 72%。本机服务更新及恢复自检通过。151 项自检和 28 项音频与蓝牙定向测试通过。充电与低电真机、拔线后刷新、断开重连、不同窗口和语言外观矩阵、A2854 实机仍待验证。
+
+### FoxMic 1.0.0 构建 11 静态 Opus 回归
+
+1. 在无蓝牙诊断描述文件的 Mac 上用 `scripts/verify-app.sh /Applications/FoxMic.app` 检查签名与依赖。包内不应有 `libopus.0.dylib`。主程序和音频辅助进程均应通过静态链接检查，无需安装 Homebrew。
+2. 按下方流程重新批准本次构建，确认服务自检通过。唤醒 A2540，点「重新连接」并批准蓝牙音频。等待 `packet_stream phase=ready`。授权被取消或超时应结束会话，不能显示可录音。
+3. 选择 MiRemoteV 2ch，在目标输入工具前台按住语音键说话，松开，连续重复三次。检查狐麦日志每次 `audio_samples` 大于零、`enqueue_failures=0`，并核对实际输入首尾字。切换前台应用后再试。出现 `opus_decoder_missing`、`no_samples`、空听写或第二次才有声均判失败，分别记录授权、解码、音频输出和上屏结果。
+4. 按住期间断开再重连，关闭功能或退出时确认恢复，回归小米遥控器和虚拟输出选择。仅分享脱敏状态和计数。自动化与实机边界见[静态解码记录](../Bugs/2026-12-16-foxmic-static-opus.md)。
+
+### FoxMic 1.0.0 构建 10 起的本地自用服务
+
+1. 使用 `codex/foxmic-siri` 的本地自用包，安装到 `/Applications/FoxMic.app`。在无蓝牙诊断描述文件的环境退出 PacketLogger，保留原有蓝牙设置。关闭 Siri Remote，验证小米遥控器和键位方案正常。
+2. 在「设备连接 → 设备与音频详情」点「安装语音服务」。先取消，检查无新服务、没有改动蓝牙配置。再点安装并在系统弹窗中批准。检查 `launchctl print system/com.ifoxox.FoxMic.SiriRemote.Local` 和狐麦日志的 `phase=verify restored=true`。此时只完成服务连接、恢复检查与释放，不应提示已经收音。
+3. 更新本地包，检查新版本提示重新安装，旧服务拒绝新客户端。取消更新不改变旧服务。重新批准后重复自检。验证普通用户直接运行服务会退出，其他构建、非控制台用户或不匹配的服务均无法建立会话。安装失败时核对旧服务和配置仍可用。
+4. 启用 Siri Remote，点「重新连接」，单独授权蓝牙音频。按下方实时蓝牙服务第 3–5 步检查恢复和实机收音。系统若要求描述文件或未返回音频确认，应如实报错。不能以服务已安装、按键正常或电脑麦克风输入作为通过依据。
+5. 关闭 Siri Remote 后移除服务。先取消，确认服务保留，再批准并核对服务和本机安装文件已移除。若仍有待恢复记录，必须先恢复再移除。保留按键、音频设备及独立授权规则。按[本地服务验证记录](../Bugs/2026-12-16-foxmic-local-service.md)区分自动化与实机结果。
+
+### FoxMic 1.0.0 构建 9 实时蓝牙服务（第 1 步为旧版行为）
+
+1. 使用无蓝牙诊断描述文件的测试 Mac，退出 PacketLogger。不要为测试清除其他工具创建的配置。在临时签名版上检查服务说明和重试。不能安装服务，普通用户直接启动服务应退出。授权通过但未收到实时流时，卡片应提示「蓝牙音频不可用」，详情说明本地签名限制。
+2. 单独用同一个开发团队的证书签署主程序与服务。首次点击「安装语音服务」，拒绝、等待批准和批准均应有对应反馈。确认授权前不写蓝牙配置。只允许当前控制台用户的同团队狐麦连接。换用不同团队或临时签名客户端，应拒绝连接。
+3. 批准后点「重新连接」。检查 `phase=prepare`、`phase=activate`、`phase=authorization_submitted` 和系统确认。前三步都不能代替流就绪。若系统仍要求描述文件或拒绝实时数据，此用例失败，不得通过关闭认证来重试。分别核对无描述文件和已有受管配置两种环境，后者不得覆盖管理策略。
+4. 在隔离测试机分别测试取消、超时、断开遥控器、关闭功能、退出主程序、切换用户、服务异常退出、重启与移除。只比较本次调整的设置。原来没有值应恢复为不存在，原来关闭应恢复关闭。其他程序期间修改的值应保留。异常退出后由重新启动的服务恢复。故意模拟恢复失败时，必须保留恢复记录、阻止新会话及卸载，恢复成功后重试。
+5. 只核对狐麦日志中阶段、结果与耗时，勿保存真实蓝牙数据或诊断包。按上方真机清单检查首字、尾音、连续录音、小米并用及上屏。参见[实现和验证边界](../Bugs/2026-12-16-foxmic-live-session.md)。
+
+### 历史记录 · FoxMic 1.0.0 构建 8 蓝牙诊断与规则兼容性
+
+1. 只在本机排查故障时开启诊断。退出 PacketLogger。缺少描述文件时，狐麦的诊断链接应打开 [Apple 下载页](https://developer.apple.com/feedback-assistant/profiles-and-logs/?name=Bluetooth)。选择 Bluetooth **for macOS** 的 Profile，打开文件，在「系统设置 → 通用 → 设备管理」核对 Apple 签名、用途和隐私说明后自行确认。取消时不得显示就绪。
+2. 诊断会影响整台 Mac，可能记录其他设备的通信、通知和音频。不要把系统日志、描述文件或蓝牙数据包上传。2026-12-16 下载的版本安装 3 天后自动移除，实际期限以 Apple 当次提示为准。测试后可在设备管理中提前移除。再次缺失时应重新提示，不能默默切换到电脑麦克风。
+3. 在已经运行过 PacketLogger 的 Mac 上，检查「重新连接」能进入系统授权。正常提交记录应含 `mode=preauthorized`。确认取消、超时或权限复核失败时不自动重试。已有规则必须保持原样。另在狐麦原有零超时规则下检查 `mode=direct`。未知或共享规则应被拒绝，不为测试手动修改授权数据库。
+4. 完成下方授权回归和上方真机清单。记录授权、服务确认、语音输入分别是否成功。仅用 [规则对照和自测](../Bugs/2026-12-16-foxmic-packetlogger-policy.md) 不能证明收音可用。
+
+### FoxMic 1.0.0 构建 7 起的蓝牙授权回归（待实机验证）
+
+1. 保留已连接的小米遥控器，唤醒 A2540。打开「设备连接」→「设备与音频详情」，在左栏的 Siri Remote 区域点「重新连接」。卡片应显示「等待系统授权」，图下提示确认系统弹窗，小米卡片保持原状态。若上次授权失败，重新打开狐麦时应等手动重试。
+2. 在 macOS 弹窗取消，确认显示已取消且「重新连接」恢复可用。另一次等待超过 90 秒，确认授权超时。关闭过期弹窗后再试，旧会话结果不能让新会话显示就绪。
+3. 在保留旧授权记录的 Mac 上确认系统弹窗标题与正文均为狐麦或 FoxMic，中文正文应为「允许狐麦接收 Siri Remote 的蓝牙音频。」。若仍出现旧品牌，记录系统语言和文案，取消操作。管理员确认一次后，狐麦应无弹窗复核本次权限，然后进入「等待蓝牙确认」。系统立即确认时这一步可能一闪而过。若提示「蓝牙权限复核失败」或「蓝牙服务认证失败」，应停止本轮，不再要求反复认证。15 秒无响应时，构建 9 临时签名版应提示音频不可用。
+4. 选择有效输出后，蓝牙服务与音频助手都就绪才可提示按住 Siri 键。关闭输出时须提示检查输出。只用小米录音时，苹果遥控器下方不应显示正在收音。按上方第 4 步完成真机录音和文字检查。任意阶段误报就绪、重复弹窗、不能重试或实际无声都算失败。
+5. 只核对狐麦日志中的 `packet_stream` 阶段和失败原因。需要授权时，先出现 `probe=closed`。复核失败为 `authorization_not_retained`，此时不得出现该轮的 `authorization_submitted`。复核通过后应只提交一次，记录 `access_check=passed handoff=fresh_connection`。服务再次要求认证时为 `authorization_rejected`，不自动重发。服务确认后为 `ready`，助手单独的 `helper_status=ready` 不代表可录音。
+6. 在弹窗出现时关闭本地 Siri Remote，再取消旧弹窗。重新启用后，本轮状态不得被上次的回复或计时器改变。核对小米遥控器仍能独立收音。见[构建 6 现场记录和构建 7 测试边界](../Bugs/2026-12-16-foxmic-bluetooth-connections.md)。
+
+### FoxMic 1.0.0 授权服务与驱动
+
+- 默认关闭时检查普通设备和按键方案。分别测试首次启用、拒绝、取消、超时、重新连接及重启，确认需要用户操作时不会反复弹窗。上次失败后重启只提示重试，不推断原始失败原因。
+- 本地自用包按构建 10 的步骤验收。同团队签名版按上方构建 9 的第 2–5 步验收，确认服务标识为 `com.ifoxox.FoxMic.SiriRemote`。服务不接收音频或授权令牌。其他应用的授权规则应保持原样。
+- 语音期间不得移除。空闲时取消移除，验证设置不变，再确认移除，核对恢复成功、服务不再注册、开关关闭、已保存按键方案和虚拟麦克风仍在。
+- 可选驱动随包构建需要完整 Xcode、同一团队的 Developer ID Application 与 Installer 签名。按架构设置 `RELEASE_VARIANT`、`CODE_SIGN_IDENTITY`、`EXPECTED_DEVELOPER_TEAM_ID` 和 `FOXMIC_INSTALLER_IDENTITY`，执行 `scripts/build-virtual-mic-driver.sh`，再以 `FOXMIC_BUNDLE_DRIVER=1` 执行上方公开版构建。缺少受信任的签名应停止。普通开发包不带驱动。未检测到兼容设备时，含驱动包可通过详情页打开系统安装器。先取消，确认设备列表不变，再安装并刷新，必要时重新启动 Mac。已有 MiRemoteV 2ch 时不得覆盖。
+- 分别在 Apple Silicon 和 Intel 设备、中文与英文、浅色和深色、最小窗口和默认窗口核对按钮、返回、切页和滚动。回归小米 RC003 的第一次按下、快速松开和第二次录音。真机按[语音合同](HardwareVoiceAudioContract.md)核对首个 PCM、首字、尾字、强制中断和跨设备切换。安装器或辅助进程启动不代表有真实语音。
+- 查看狐麦运行日志中的 `FOXMIC SIRI SERVICE`、`APPLE REMOTE AUDIO`、`SIRI REMOTE AUDIO` 和 `APPLE REMOTE VOICE` 事件。只记录阶段、结果、耗时与计数，不共享原始音频、设备标识或系统诊断内容。见[授权失败记录](../Bugs/2026-12-16-foxmic-siri-authorization.md)。

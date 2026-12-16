@@ -12,10 +12,26 @@ OPUS_SHA256="6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1"
 # 架构与 minos，查不出小版本差异）。同一变体不应并发构建（构建会 mv 掉既有目录）。
 OPUS_CACHE_ROOT="${SAYALL_OPUS_CACHE_ROOT:-$HOME/Library/Caches/com.getsayall.apple-remote-opus}"
 BUILD_ROOT="$OPUS_CACHE_ROOT/$OPUS_VERSION/$RELEASE_VARIANT"
+CACHED_SOURCE="$BUILD_ROOT/opus-$OPUS_VERSION.tar.gz"
+if [[ "${1:-}" == --static ]]; then
+  BUILD_ROOT="$OPUS_CACHE_ROOT/$OPUS_VERSION/$RELEASE_VARIANT-static"
+elif (( $# > 0 )); then
+  print -u2 "Usage: $0 [--static]"
+  exit 2
+fi
 SOURCE_ARCHIVE="$BUILD_ROOT/opus-$OPUS_VERSION.tar.gz"
 SOURCE_ROOT="$BUILD_ROOT/opus-$OPUS_VERSION"
 INSTALL_ROOT="$BUILD_ROOT/install"
 OUTPUT="$INSTALL_ROOT/lib/libopus.0.dylib"
+if [[ "${1:-}" == --static ]]; then
+  OUTPUT="$INSTALL_ROOT/lib/libopus.a"
+  if [[ -s "$OUTPUT" && -s "$INSTALL_ROOT/include/module.modulemap" &&
+        -s "$INSTALL_ROOT/include/opus.h" && -s "$INSTALL_ROOT/COPYING" &&
+        "$(lipo -archs "$OUTPUT")" == "$RELEASE_ARCH" ]]; then
+    print "$INSTALL_ROOT"
+    exit 0
+  fi
+fi
 SDK_PATH="$(xcrun --show-sdk-path --sdk macosx)"
 CLANG_PATH="$(xcrun --find clang)"
 HOST_ARCH="$(uname -m)"
@@ -29,7 +45,7 @@ if [[ "$HOST_ARCH" != "$RELEASE_ARCH" ]]; then
   CONFIGURE_HOST_ARGS=(--host "$CROSS_HOST")
 fi
 
-if [[ -f "$OUTPUT" ]]; then
+if [[ -f "$OUTPUT" && "${1:-}" != --static ]]; then
   OPUS_ARCHS="$(lipo -archs "$OUTPUT")"
   OPUS_MINOS="$(xcrun vtool -show-build "$OUTPUT" | awk '/minos / { print $2; exit }')"
   if [[ " $OPUS_ARCHS " == *" $RELEASE_ARCH "* && "${OPUS_MINOS%%.*}" -le "$RELEASE_MIN_SYSTEM_MAJOR" ]]; then
@@ -46,9 +62,13 @@ if [[ -e "$BUILD_ROOT" ]]; then
 fi
 
 mkdir -p "$BUILD_ROOT"
-curl --fail --location --silent --show-error \
-  "https://ftp.osuosl.org/pub/xiph/releases/opus/opus-$OPUS_VERSION.tar.gz" \
-  --output "$SOURCE_ARCHIVE"
+if [[ "${1:-}" == --static && -f "$CACHED_SOURCE" ]]; then
+  cp "$CACHED_SOURCE" "$SOURCE_ARCHIVE"
+else
+  curl --fail --location --silent --show-error \
+    "https://ftp.osuosl.org/pub/xiph/releases/opus/opus-$OPUS_VERSION.tar.gz" \
+    --output "$SOURCE_ARCHIVE"
+fi
 ACTUAL_SHA256="$(shasum -a 256 "$SOURCE_ARCHIVE" | awk '{print $1}')"
 if [[ "$ACTUAL_SHA256" != "$OPUS_SHA256" ]]; then
   print -u2 "Opus source checksum mismatch"
@@ -56,6 +76,10 @@ if [[ "$ACTUAL_SHA256" != "$OPUS_SHA256" ]]; then
 fi
 tar -xzf "$SOURCE_ARCHIVE" -C "$BUILD_ROOT"
 mkdir -p "$INSTALL_ROOT"
+linkage=(--disable-static --enable-shared)
+if [[ "${1:-}" == --static ]]; then
+  linkage=(--enable-static --disable-shared)
+fi
 (
   cd "$SOURCE_ROOT"
   export MACOSX_DEPLOYMENT_TARGET="$RELEASE_MIN_SYSTEM_VERSION"
@@ -68,13 +92,21 @@ mkdir -p "$INSTALL_ROOT"
       --prefix="$INSTALL_ROOT" \
       --disable-doc \
       --disable-extra-programs \
-      --disable-static \
-      --enable-shared
+      "${linkage[@]}"
   make -j "$(sysctl -n hw.logicalcpu)"
   mkdir -p "$INSTALL_ROOT/lib"
-  ditto --norsrc --noextattr --noqtn --noacl \
-    "$SOURCE_ROOT/.libs/libopus.0.dylib" "$OUTPUT"
-)
+  ditto --norsrc --noextattr --noqtn --noacl "$SOURCE_ROOT/.libs/${OUTPUT:t}" "$OUTPUT"
+) >&2
+
+if [[ "${1:-}" == --static ]]; then
+  test "$(lipo -archs "$OUTPUT")" = "$RELEASE_ARCH"
+  mkdir -p "$INSTALL_ROOT/include"
+  cp "$SOURCE_ROOT"/include/*.h "$INSTALL_ROOT/include/"
+  cp "$SOURCE_ROOT/COPYING" "$INSTALL_ROOT/COPYING"
+  print -r -- 'module FoxMicOpus [system] { header "opus.h" export * }' > "$INSTALL_ROOT/include/module.modulemap"
+  print "$INSTALL_ROOT"
+  exit 0
+fi
 
 test -f "$OUTPUT"
 install_name_tool -id @rpath/libopus.0.dylib "$OUTPUT"

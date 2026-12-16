@@ -3,6 +3,10 @@ import Foundation
 import PackageDescription
 
 var packageDependencies: [Package.Dependency] = []
+// Local packaging supplies the pinned build for the selected macOS architecture.
+// Pass the archive by absolute path so the linker cannot pick a Homebrew dylib.
+let staticOpus = ProcessInfo.processInfo.environment["FOXMIC_STATIC_OPUS_ROOT"]
+let opusHeaders: [SwiftSetting] = staticOpus.map { [.unsafeFlags(["-I", $0 + "/include"])] } ?? []
 let privateSwiftPMEnabled = ProcessInfo.processInfo.environment[
     "SAYALL_ENABLE_PRIVATE_SWIFTPM"
 ] == "1"
@@ -718,7 +722,7 @@ let package = Package(
             name: "RemoteMic",
             dependencies: remoteMicDependencies,
             path: "Sources/RemoteMic",
-            swiftSettings: remoteMicSwiftSettings,
+            swiftSettings: remoteMicSwiftSettings + opusHeaders,
             linkerSettings: remoteMicLinkerSettings + [
                 .linkedFramework("Network"),
             ]
@@ -739,7 +743,11 @@ let package = Package(
         ),
         .target(
             name: "AppleRemoteAudioCore",
-            path: "Sources/AppleRemoteAudioCore"
+            path: "Sources/AppleRemoteAudioCore",
+            swiftSettings: opusHeaders + (staticOpus == nil ? [] : [.define("FOXMIC_STATIC_OPUS")]),
+            linkerSettings: staticOpus.map { root in
+                [.unsafeFlags([root + "/lib/libopus.a"])]
+            } ?? []
         ),
         .target(
             name: "AppleRemoteHCIProtocol",
@@ -751,6 +759,7 @@ let package = Package(
             path: "Sources/AppleRemoteAudioCapture",
             exclude: ["AppleRemoteVoiceController.swift", "main.swift"],
             sources: ["SayAllBTPacketLoggerClient.swift"],
+            swiftSettings: opusHeaders,
             linkerSettings: [
                 .linkedFramework("Security"),
             ]
@@ -760,11 +769,17 @@ let package = Package(
             dependencies: ["AppleRemoteAudioCore", "AppleRemotePacketLogger"],
             path: "Sources/AppleRemoteAudioCapture",
             exclude: ["SayAllBTPacketLoggerClient.swift"],
+            swiftSettings: opusHeaders,
             linkerSettings: [
                 .linkedFramework("IOKit"),
                 .linkedFramework("Network"),
                 .linkedFramework("Security"),
             ]
+        ),
+        .executableTarget(
+            name: "FoxMicSiriService",
+            dependencies: ["AppleRemoteHCIProtocol"],
+            path: "Sources/FoxMicSiriService"
         ),
         .executableTarget(
             name: "AppleRemoteHCIService",
@@ -789,7 +804,7 @@ let package = Package(
             path: "Tests/RemoteMicTests",
             // This suite exercises internal source-only BLE hooks. Distribution binaries do not export them.
             exclude: macRemoteEnabled && !privateArtifactsAvailable ? [] : ["WatchBluetoothVoiceJourneyTests.swift"],
-            swiftSettings: remoteMicTestSwiftSettings
+            swiftSettings: remoteMicTestSwiftSettings + opusHeaders
         ),
     ],
     swiftLanguageModes: [.v5]

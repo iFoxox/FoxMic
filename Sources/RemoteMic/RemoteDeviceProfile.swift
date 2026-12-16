@@ -27,6 +27,8 @@ enum XiaomiRemoteModel: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var lowBatteryThreshold: Int { isAppleSiriRemote ? 20 : 11 }
+
     var localizationKey: String {
         switch self {
         case .rc001: return "remote.device.model.rc001"

@@ -116,15 +116,10 @@ final class AppleRemoteAudioClient {
         process.standardError = FileHandle.nullDevice
         process.terminationHandler = { [weak self] process in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, !self.stopping else { return }
                 self.logger("APPLE REMOTE AUDIO helper=terminated status=\(process.terminationStatus)")
-                self.connection?.cancel()
-                self.connection = nil
-                self.helperReady = false
-                self.isCapturing = false
-                self.forceCompleteCaptureStop(reason: "helper_terminated")
                 self.process = nil
-                self.reportStatus("unavailable:helper_terminated")
+                self.failPacketStream(reason: "helper_terminated")
             }
         }
         do {
@@ -138,14 +133,28 @@ final class AppleRemoteAudioClient {
         self.outputPipe = pipe
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
-            self?.consumeHelperOutput(data)
+            guard !data.isEmpty else { handle.readabilityHandler = nil; return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.stopping else { return }
+                self.consumeHelperOutput(data)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, !self.stopping, !self.helperReady else { return }
+            self.failPacketStream(reason: "helper_timed_out")
         }
         logger("APPLE REMOTE AUDIO component=starting helper=present")
         #if LOCAL_SIRI_REMOTE
-        // Use the system's user-authorized stream. The official privileged service
-        // belongs to a separate signing identity and is never contacted here.
-        startPacketLogger()
+        switch FoxMicSiriSupport.state {
+        case .enabled: preparePacketStream()
+        case .pending: failPacketStream(reason: "authorization_service_pending")
+        case .missing: failPacketStream(reason: "hci_service_missing")
+        case .available: failPacketStream(reason: "hci_service_not_installed")
+        case .outdated: failPacketStream(reason: "hci_service_outdated")
+        case .local:
+            logger("APPLE REMOTE AUDIO phase=prepare_stream mode=local service=unavailable")
+            startPacketLogger()
+        }
         #else
         preparePacketStream()
         #endif
@@ -153,6 +162,7 @@ final class AppleRemoteAudioClient {
 
     @discardableResult
     func beginCapture() -> Bool {
+        guard !stopping else { return false }
         guard process != nil else {
             reportStatus("unavailable:helper_not_running")
             return false
@@ -282,10 +292,13 @@ final class AppleRemoteAudioClient {
         return true
     }
 
-    func stop() {
+    func stop() { stop(reason: "client_stop") }
+
+    private func stop(reason: String) {
+        guard !stopping else { return }
         stopping = true
         isCapturing = false
-        forceCompleteCaptureStop(reason: "client_stop")
+        forceCompleteCaptureStop(reason: reason)
         outputPipe?.fileHandleForReading.readabilityHandler = nil
         outputPipe = nil
         connection?.cancel()
@@ -316,10 +329,9 @@ final class AppleRemoteAudioClient {
         let connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
         self.connection = connection
         connection.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
+            guard let self, !self.stopping else { return }
             switch state {
             case .ready:
-                self.helperReady = true
                 self.reportStatus("ipc_ready")
                 let hello = AppleRemoteAudioIPC.Frame(kind: .hello, payload: Data(self.token.utf8))
                 connection.send(content: AppleRemoteAudioIPC.encode(hello), completion: .contentProcessed { error in
@@ -328,20 +340,17 @@ final class AppleRemoteAudioClient {
                 self.receive()
                 self.logger("APPLE REMOTE AUDIO phase=ipc_ready result=connected")
             case .failed(let error):
-                self.helperReady = false
-                self.isCapturing = false
-                self.forceCompleteCaptureStop(reason: "helper_connection_failed")
-                self.reportStatus("unavailable:connection_failed")
+                self.failPacketStream(reason: "connection_failed")
                 self.logger("APPLE REMOTE AUDIO connection_failed \(AppLogger.errorFields(error))")
             default: break
             }
         }
-        connection.start(queue: .global(qos: .userInitiated))
+        connection.start(queue: .main)
     }
 
     private func receive() {
         connection?.receive(minimumIncompleteLength: 1, maximumLength: 512 * 1024) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
+            guard let self, !self.stopping else { return }
             if let data, !data.isEmpty {
                 self.inputBuffer.append(data)
                 for frame in AppleRemoteAudioIPC.decodeFrames(buffer: &self.inputBuffer) {
@@ -359,7 +368,9 @@ final class AppleRemoteAudioClient {
                         }
                     case .status:
                         if let status = String(data: frame.payload, encoding: .utf8) {
-                            if status == "stopped" {
+                            if status == "ready" {
+                                self.helperReady = true
+                            } else if status == "stopped" {
                                 self.isCapturing = false
                                 self.packetQueue.async {
                                     guard self.captureStopping else { return }
@@ -384,15 +395,18 @@ final class AppleRemoteAudioClient {
                             if status != "ready" || self.packetStreamReady {
                                 self.reportStatus(status)
                             }
-                            self.logger("APPLE REMOTE AUDIO status=\(status)")
+                            self.logger("APPLE REMOTE AUDIO helper_status=\(status)")
                         }
                     default:
                         break
                     }
                 }
             }
-            if let error { self.logger("APPLE REMOTE AUDIO receive_failed \(AppLogger.errorFields(error))") }
-            if !isComplete && error == nil { self.receive() }
+            if isComplete || error != nil {
+                self.failPacketStream(reason: "helper_disconnected")
+            } else {
+                self.receive()
+            }
         }
     }
 
@@ -401,6 +415,10 @@ final class AppleRemoteAudioClient {
         logger("APPLE REMOTE AUDIO packet_stream phase=preparing_hci")
         let client = AppleRemoteHCIConfigurationClient()
         hciConfigurationClient = client
+        client.onLost = { [weak self, weak client] in
+            guard let self, let client, self.hciConfigurationClient === client else { return }
+            self.failPacketStream(reason: "hci_session_closed")
+        }
         client.prepare { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, !self.stopping else { return }
@@ -408,11 +426,7 @@ final class AppleRemoteAudioClient {
                 case .ready:
                     self.startPacketLogger()
                 case .failed(let reason):
-                    let status = "unavailable:\(reason)"
-                    self.reportStatus(status)
-                    self.logger(
-                        "APPLE REMOTE AUDIO packet_stream phase=failed reason=\(reason)"
-                    )
+                    self.failPacketStream(reason: reason)
                 }
             }
         }
@@ -420,18 +434,26 @@ final class AppleRemoteAudioClient {
 
     private func startPacketLogger() {
         guard packetLoggerClient == nil else { return }
+        #if LOCAL_SIRI_REMOTE
+        let allowsEarlyPacket = false
+        #else
+        let allowsEarlyPacket = true
+        #endif
         let client = AppleRemotePacketLoggerClient(
             stateQueue: packetQueue,
             callbackQueue: .main,
-            // The privileged HCI helper installs a strict, short-lived right
-            // during its lease. On macOS builds where that right is already
-            // accepted, BTPacketLogger sends packets without a RequiresAuth
-            // marker; the first valid packet is the daemon's readiness proof.
-            allowsPacketAsAuthorization: true,
+            // Local builds require the system's authorization response.
+            allowsPacketAsAuthorization: allowsEarlyPacket,
             sealAuthorizationRight: { [weak self] completion in
                 #if LOCAL_SIRI_REMOTE
-                // No helper lease was acquired by the local client.
-                completion(true)
+                DispatchQueue.main.async {
+                    guard let self, !self.stopping else { return completion(false) }
+                    if let service = self.hciConfigurationClient {
+                        service.sealAuthorizationRight(completion: completion)
+                    } else {
+                        completion(true)
+                    }
+                }
                 #else
                 guard let self else {
                     completion(false)
@@ -464,27 +486,39 @@ final class AppleRemoteAudioClient {
         case .requiresAuthorization:
             packetStreamReady = false
             reportStatus("authorizing")
-            logger("APPLE REMOTE AUDIO packet_stream phase=authorization_requested")
+            logger("APPLE REMOTE AUDIO packet_stream phase=authorization_requested probe=closed")
             packetLoggerClient?.requestAuthorization()
         case .authorizing:
             reportStatus("authorizing")
             logger("APPLE REMOTE AUDIO packet_stream phase=authorizing")
+        case .awaitingStream(let preauthorized):
+            reportStatus("awaiting_stream")
+            let mode = preauthorized ? "preauthorized" : "direct"
+            logger("APPLE REMOTE AUDIO packet_stream phase=authorization_submitted access_check=passed handoff=fresh_connection mode=\(mode) result=awaiting_confirmation")
         case .authorized:
             packetStreamReady = true
-            reportStatus("ready")
+            if helperReady { reportStatus("ready") }
             logger("APPLE REMOTE AUDIO packet_stream phase=ready result=authorized")
         case .profileRequired:
             failPacketStream(reason: "hci_voice_tracing_disabled")
         case .stopped:
             failPacketStream(reason: "packet_stream_stopped")
         case .failed(let failure):
+            #if LOCAL_SIRI_REMOTE
+            if failure == .authorizationRuleSealFailed, hciConfigurationClient != nil {
+                return failPacketStream(reason: "hci_configuration_failed")
+            }
+            if failure == .authorizationConfirmationTimedOut, hciConfigurationClient == nil {
+                return failPacketStream(reason: "hci_local_stream_timeout")
+            }
+            #endif
             failPacketStream(reason: "packet_stream_\(failure.diagnosticCode)")
         }
     }
 
     private func failPacketStream(reason: String) {
-        packetStreamReady = false
-        forceCompleteCaptureStop(reason: reason)
+        guard !stopping else { return }
+        stop(reason: reason)
         reportStatus("unavailable:\(reason)")
         logger("APPLE REMOTE AUDIO packet_stream phase=failed reason=\(reason)")
     }

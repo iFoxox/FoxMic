@@ -28,17 +28,18 @@
 
 ## 本机构建
 
-在 Apple Silicon Mac 上使用 macOS 14 或更高版本、Swift 6.2 工具链。首次构建需联网获取 Opus。
+在 Apple Silicon Mac 上使用 macOS 14 或更高版本、Swift 6.2 工具链。首次构建会下载并校验 Opus 源码，静态链接到主程序和音频辅助进程，无需另装解码库。
 
 ```sh
-scripts/build-apple-remote-opus.sh
 SAYALL_PRIVATE_PLATFORM_MODE=public SAYALL_BUILD_CHANNEL=public CONFIGURATION=debug scripts/build-app.sh
 codesign --verify --deep --strict dist/FoxMic.app
 ```
 
 打开 `dist/FoxMic.app`，按引导配对遥控器并配置权限。语音输入需要虚拟音频设备和语音输入工具。可使用已安装的 MiRemoteV 2ch 或 BlackHole 2ch。此构建不会安装驱动。
 
-Siri Remote 收音依赖 macOS 蓝牙诊断接口，可能需要 Apple 的诊断描述文件和管理员授权。诊断可能包含其他蓝牙通信，请仅在需要时启用。详见[测试清单](Testing/LocalRemoteFeatures.md)。
+在「设备连接 → 设备与音频详情」点「安装语音服务」。本地自用版须放在 `/Applications/FoxMic.app`。管理员批准后，服务只接受本次构建，更新后需重新批准。同一开发团队签名的版本仍通过系统后台项目管理。启用 Siri Remote 后点「重新连接」，按提示单独授权蓝牙音频。停用后可在原处移除服务。
+
+语音服务会临时调整实时蓝牙诊断设置，断开后恢复。蓝牙诊断可能涉及其他设备的通信，用完请关闭 Siri Remote。狐麦不捆绑或自动安装描述文件。即使系统授权成功，也需要 macOS 提供实时音频才能收音。详见[测试清单](Testing/LocalRemoteFeatures.md)。
 
 ### 连接与配置检查
 

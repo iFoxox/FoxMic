@@ -54,6 +54,11 @@ public struct AppleRemoteXPCVoiceParser {
 
     public init() {}
 
+    /// A live stream can start with either a full record or a raw inbound ACL packet.
+    public static func isSupportedPacket(_ blob: Data) -> Bool {
+        isCompletePacketLoggerRecord(blob) || normalizeInboundACL(blob) != nil
+    }
+
     public mutating func ingestXPCPacket(_ blob: Data) -> [Data] {
         statistics.xpcBlobsSeen += 1
         if Self.isCompletePacketLoggerRecord(blob) {

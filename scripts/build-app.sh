@@ -582,6 +582,14 @@ DEFAULT_CACHE_PATH="/private/tmp/remote-mic-swiftpm-cache/$VERSION-$BUILD/$RELEA
 BUILD_SCRATCH_PATH="${REMOTE_MIC_BUILD_SCRATCH_PATH:-$DEFAULT_SCRATCH_PATH}"
 BUILD_CACHE_PATH="${REMOTE_MIC_BUILD_CACHE_PATH:-$DEFAULT_CACHE_PATH}"
 
+LOCAL_SIRI_AUDIO=false
+unset FOXMIC_STATIC_OPUS_ROOT
+if [[ "$SAYALL_PRIVATE_PLATFORM_MODE" == public && "$SAYALL_SIRI_REMOTE_INCLUDED" != true ]]; then
+  LOCAL_SIRI_AUDIO=true
+  FOXMIC_STATIC_OPUS_ROOT="$("$ROOT/scripts/build-apple-remote-opus.sh" --static)"
+  test -s "$FOXMIC_STATIC_OPUS_ROOT/lib/libopus.a"
+  export FOXMIC_STATIC_OPUS_ROOT
+fi
 run_release_stage app-swift-build "$RELEASE_SWIFT_BUILD_TIMEOUT_SECONDS" \
   xcrun swift build \
   --disable-keychain \
@@ -603,9 +611,14 @@ if [[ "$SAYALL_PRIVATE_ARTIFACT_INCLUDED" != "true" ]]; then
   APPLE_REMOTE_AUDIO_HELPER_PATH="$BIN_DIR/AppleRemoteAudioCapture"
   APPLE_REMOTE_HCI_SERVICE_PATH="$BIN_DIR/AppleRemoteHCIService"
 fi
-LOCAL_SIRI_AUDIO=false
-if [[ "$SAYALL_PRIVATE_PLATFORM_MODE" == public && "$SAYALL_SIRI_REMOTE_INCLUDED" != true ]]; then
-  LOCAL_SIRI_AUDIO=true
+if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
+  test -x "$BIN_DIR/FoxMicSiriService"
+  for executable in "$BIN_PATH" "$APPLE_REMOTE_AUDIO_HELPER_PATH"; do
+    nm -U "$executable" | grep -E ' [Tt] _opus_decode$' >/dev/null || {
+      print -u2 "Missing static Opus decoder in ${executable:t}"
+      exit 1
+    }
+  done
 fi
 if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" && "$SAYALL_PRIVATE_ARTIFACT_INCLUDED" != "true" ]]; then
   SIRI_HCI_SCRATCH_PATH="$BUILD_SCRATCH_PATH/siri-hci-helper"
@@ -680,7 +693,12 @@ if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == true || "$LOCAL_SIRI_AUDIO" == true ]]; 
   thin_helper_to_release_arch "$APP_DIR/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
   strip -S -x "$APP_DIR/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
 fi
-if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
+if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
+  mkdir -p "$APP_DIR/Contents/Library/LaunchDaemons"
+  ditto --norsrc --noextattr --noqtn --noacl "$BIN_DIR/FoxMicSiriService" "$APP_DIR/Contents/Helpers/FoxMicSiriService"
+  strip -S -x "$APP_DIR/Contents/Helpers/FoxMicSiriService"
+  cp "$ROOT/packaging/com.ifoxox.FoxMic.SiriRemote.plist" "$APP_DIR/Contents/Library/LaunchDaemons/"
+elif [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == "true" ]]; then
   ditto --norsrc --noextattr --noqtn --noacl \
     "$APPLE_REMOTE_HCI_SERVICE_PATH" "$APP_DIR/Contents/Helpers/SayAllAppleRemoteHCIService"
   thin_helper_to_release_arch "$APP_DIR/Contents/Helpers/SayAllAppleRemoteHCIService"
@@ -818,7 +836,10 @@ if [[ "$REQUIRE_EARLY_ACCESS_CONFIGURATION" == "1" ]]; then
   fi
 fi
 mkdir -p "$APP_DIR/Contents/Frameworks"
-if [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == true || "$LOCAL_SIRI_AUDIO" == true ]]; then
+if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
+  ditto --norsrc --noextattr --noqtn --noacl "$FOXMIC_STATIC_OPUS_ROOT/COPYING" \
+    "$APP_DIR/Contents/Resources/Opus-LICENSE.txt"
+elif [[ "$SAYALL_SIRI_REMOTE_INCLUDED" == true ]]; then
   OPUS_DYLIB=""
   # 与 build-apple-remote-opus.sh 的缓存布局保持一致；两处版本号必须同步，
   # 不一致时下面的候选列表只会找不到文件并提示运行构建脚本，不会静默用错版本。
@@ -939,16 +960,44 @@ if [[ "$SAYALL_BUTTON_PROFILES_INCLUDED" == "true" &&
     "$SAYALL_COMMON_PHRASES_RESOURCE_BUNDLE" \
     "$APP_DIR/Contents/Resources/SayAllCommonPhrases_SayAllCommonPhrases.bundle"
 fi
+if [[ "${FOXMIC_BUNDLE_DRIVER:-0}" == 1 ]]; then
+  # Use only the pinned, previously verified open-source driver. The full
+  # upstream installer also carries a different app and privileged service.
+  [[ "$LOCAL_SIRI_AUDIO" == true && "$SIGNING_IDENTITY" != "-" ]] || {
+    print -u2 "Bundling the optional driver requires a signed FoxMic build"
+    exit 1
+  }
+  : "${FOXMIC_INSTALLER_IDENTITY:?Set the Developer ID Installer identity}"
+  : "${EXPECTED_DEVELOPER_TEAM_ID:?Set the signing team for the driver}"
+  driver="$OUTPUT_DIR/legacy/MiRemoteV2ch.driver"
+  REQUIRE_DEVELOPER_ID_SIGNING=1 "$ROOT/scripts/verify-virtual-mic-driver.sh" "$driver" legacy
+  driver_stage="$(mktemp -d "$BUILD_SCRATCH_PATH/foxmic-driver.XXXXXX")"
+  mkdir -p "$driver_stage/root" "$driver_stage/scripts"
+  ditto --norsrc --noextattr --noqtn --noacl "$driver" "$driver_stage/root/MiRemoteV2ch.driver"
+  cp "$ROOT/packaging/virtual-mic-driver/foxmic/preinstall" "$driver_stage/scripts/"
+  cp "$RELEASE_CONFIG_PLIST" "$driver_stage/scripts/release-variant.plist"
+  driver_pkg="$APP_DIR/Contents/Resources/FoxMicVirtualMic.pkg"
+  pkgbuild --root "$driver_stage/root" --install-location /Library/Audio/Plug-Ins/HAL \
+    --identifier com.ifoxox.FoxMic.VirtualMic --version "$VERSION" --ownership recommended \
+    --scripts "$driver_stage/scripts" --sign "$FOXMIC_INSTALLER_IDENTITY" --timestamp "$driver_pkg"
+  pkgutil --check-signature "$driver_pkg" | grep -F "Developer ID Installer:" | grep -F "($EXPECTED_DEVELOPER_TEAM_ID)"
+fi
 run_release_stage app-sanitize-paths 60 \
   python3 "$ROOT/scripts/sanitize-release-paths.py" "$APP_DIR"
 /usr/bin/find "$APP_DIR" -type d -exec /bin/chmod 0755 {} +
 /usr/bin/find "$APP_DIR" -type f -perm -0100 -exec /bin/chmod 0755 {} +
 /usr/bin/find "$APP_DIR" -type f ! -perm -0100 -exec /bin/chmod 0644 {} +
 if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
-  codesign --force --timestamp=none --sign "$SIGNING_IDENTITY" \
+  local_signing=(--force --options runtime --sign "$SIGNING_IDENTITY")
+  if [[ "$SIGNING_IDENTITY" == "-" ]]; then
+    local_signing+=(--timestamp=none)
+  else
+    local_signing+=(--timestamp)
+  fi
+  codesign "$local_signing[@]" --identifier com.ifoxox.FoxMic.SiriRemote \
+    "$APP_DIR/Contents/Helpers/FoxMicSiriService"
+  codesign "$local_signing[@]" --identifier com.ifoxox.FoxMic.AudioCapture \
     "$APP_DIR/Contents/Helpers/FoxMicAppleRemoteAudioCapture"
-  codesign --force --timestamp=none --sign "$SIGNING_IDENTITY" \
-    "$APP_DIR/Contents/Frameworks/libopus.0.dylib"
 fi
 if [[ "$SIGNING_IDENTITY" != "-" ]]; then
   run_release_stage app-codesign-mcp-helper "$RELEASE_CODESIGN_TIMEOUT_SECONDS" \

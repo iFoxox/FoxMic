@@ -161,6 +161,7 @@ final class AppleSiriRemoteAdapter {
         let model: XiaomiRemoteModel
         let fingerprint: String
         let isConnected: Bool
+        var powerSourceNames: Set<String> = []
     }
 
     private struct Interface {
@@ -409,11 +410,16 @@ final class AppleSiriRemoteAdapter {
             : nil
         touchLock.unlock()
         if previousCount == 0 {
+            let names = [kIOHIDSerialNumberKey, kIOHIDProductKey].compactMap { key in
+                (IOHIDDeviceGetProperty(device, key as CFString) as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }.filter { !$0.isEmpty }
             onConnection?(Connection(
                 device: identity,
                 model: model,
                 fingerprint: fingerprint,
-                isConnected: true
+                isConnected: true,
+                powerSourceNames: Set(names)
             ))
         }
         logger(

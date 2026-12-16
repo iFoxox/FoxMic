@@ -6,12 +6,23 @@ import Testing
 
 @Suite("Apple Remote audio transport")
 struct AppleRemoteAudioTests {
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["SAYALL_OPUS_LIBRARY"] != nil))
+    @Test(.enabled(if: AppleRemoteOpusDecoder.isStaticallyLinked ||
+        ProcessInfo.processInfo.environment["SAYALL_OPUS_LIBRARY"] != nil))
     func bundledDecoderProducesTwentyMillisecondsOfPCM() throws {
         let decoder = try #require(AppleRemoteOpusDecoder(sampleRate: 16_000))
         let frame = try #require(decoder.decode(Data([0xB8, 0xFF, 0xFE])))
         #expect(frame.count == 320)
         #expect(decoder.decode(Data()) == nil)
+        #expect(decoder.conceal().count == 320)
+        #expect(AppleRemoteOpusDecoder(sampleRate: 12_345) == nil)
+    }
+
+    @Test(.enabled(if: AppleRemoteOpusDecoder.isStaticallyLinked))
+    func staticOpusNeverRequiresAnExternalLibrary() throws {
+        let decoder = try #require(AppleRemoteOpusDecoder(libraryPath: "/dev/null"))
+        for _ in 0..<3 {
+            #expect(decoder.decode(Data([0xB8, 0xFF, 0xFE]))?.count == 320)
+        }
     }
 
     @Test func stalePCMCallbacksAreRejectedAfterCaptureStops() {

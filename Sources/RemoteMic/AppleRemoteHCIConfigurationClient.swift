@@ -3,6 +3,12 @@ import Foundation
 import Security
 
 final class AppleRemoteHCIConfigurationClient {
+    #if LOCAL_SIRI_REMOTE
+    private typealias Service = FoxMicLiveServiceProtocol
+    #else
+    private typealias Service = AppleRemoteHCIServiceProtocol
+    #endif
+    var onLost: (() -> Void)?
     enum Result: Equatable {
         case ready
         case failed(String)
@@ -24,6 +30,23 @@ final class AppleRemoteHCIConfigurationClient {
             ))
             return
         }
+        #if LOCAL_SIRI_REMOTE
+        let name: String
+        let requirement: String
+        if let team = FoxMicHCI.requirement(for: FoxMicHCI.service) {
+            name = FoxMicHCI.service
+            requirement = team
+        } else if let pair = FoxMicLocalService.pair, pair == FoxMicLocalPair.installed() {
+            name = FoxMicLocalPair.label
+            requirement = pair.helperRequirement
+        } else {
+            completion(.failed("hci_service_signature"))
+            return
+        }
+        let connection = NSXPCConnection(machServiceName: name, options: .privileged)
+        connection.setCodeSigningRequirement(requirement)
+        AppLogger.shared.write("FOXMIC SIRI SERVICE phase=connecting")
+        #else
         let connection = NSXPCConnection(
             machServiceName: AppleRemoteHCIConstants.machServiceName,
             options: .privileged
@@ -32,18 +55,14 @@ final class AppleRemoteHCIConfigurationClient {
             "APPLE REMOTE HCI XPC phase=connecting service=present " +
                 Self.clientSignatureDiagnostic()
         )
-        connection.remoteObjectInterface = NSXPCInterface(
-            with: AppleRemoteHCIServiceProtocol.self
-        )
+        #endif
+        connection.remoteObjectInterface = NSXPCInterface(with: Service.self)
+        let identity = ObjectIdentifier(connection)
         connection.invalidationHandler = { [weak self] in
-            AppLogger.shared.write("APPLE REMOTE HCI XPC phase=invalidated")
-            self?.connection = nil
-            self?.prepared = false
+            DispatchQueue.main.async { self?.connectionLost(identity) }
         }
         connection.interruptionHandler = { [weak self] in
-            AppLogger.shared.write("APPLE REMOTE HCI XPC phase=interrupted")
-            self?.connection = nil
-            self?.prepared = false
+            DispatchQueue.main.async { self?.connectionLost(identity) }
         }
         connection.resume()
         self.connection = connection
@@ -59,7 +78,7 @@ final class AppleRemoteHCIConfigurationClient {
                 "hci_helper_unreachable_\((error as NSError).code)"
             ))
         }
-        guard let helper = remote as? AppleRemoteHCIServiceProtocol else {
+        guard let helper = remote as? Service else {
             if latch.claim() {
                 completion(.failed("hci_helper_interface_unavailable"))
             }
@@ -67,13 +86,25 @@ final class AppleRemoteHCIConfigurationClient {
         }
         helper.prepareConfiguration { [weak self] succeeded, status in
             guard latch.claim() else { return }
-            self?.prepared = succeeded
-            completion(succeeded ? .ready : .failed(status))
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.connection === connection else { return completion(.failed("hci_session_closed")) }
+                self.prepared = succeeded
+                completion(succeeded ? .ready : .failed(status))
+            }
         }
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 8) {
             guard latch.claim() else { return }
             completion(.failed("hci_helper_timed_out"))
         }
+    }
+
+    private func connectionLost(_ identity: ObjectIdentifier) {
+        guard let connection, ObjectIdentifier(connection) == identity else { return }
+        self.connection = nil
+        prepared = false
+        connection.invalidate()
+        AppLogger.shared.write("APPLE REMOTE HCI XPC phase=disconnected result=unexpected")
+        onLost?()
     }
 
     private static func clientSignatureDiagnostic() -> String {
@@ -103,17 +134,36 @@ final class AppleRemoteHCIConfigurationClient {
             "client_signature_adhoc=\(isAdHoc)"
     }
 
-    func stop() {
-        guard let connection else { return }
-        if prepared,
-           let helper = connection.remoteObjectProxyWithErrorHandler({ _ in })
-            as? AppleRemoteHCIServiceProtocol {
-            helper.releaseConfiguration { _, _ in }
-        }
-        prepared = false
+    func stop(completion: @escaping (Bool) -> Void = { _ in }) {
+        guard let connection else { return completion(false) }
         self.connection = nil
-        connection.invalidate()
+        guard prepared else { connection.invalidate(); return completion(false) }
+        prepared = false
+        // Keep the connection alive until rollback is acknowledged, even on deinit.
+        let latch = CompletionLatch()
+        let finish: (Bool) -> Void = { ok in
+            guard latch.claim() else { return }
+            connection.invalidate()
+            AppLogger.shared.write("APPLE REMOTE HCI XPC phase=release restored=\(ok)")
+            completion(ok)
+        }
+        guard let service = connection.remoteObjectProxyWithErrorHandler({ _ in finish(false) }) as? Service
+        else { return finish(false) }
+        service.releaseConfiguration { ok, _ in finish(ok) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 8) { finish(false) }
     }
+
+    #if LOCAL_SIRI_REMOTE
+    static func confirmRestoredBeforeRemoval() async -> Bool {
+        await withCheckedContinuation { continuation in
+            let client = AppleRemoteHCIConfigurationClient()
+            client.prepare { result in
+                guard case .ready = result else { return continuation.resume(returning: false) }
+                client.stop { continuation.resume(returning: $0) }
+            }
+        }
+    }
+    #endif
 
     func sealAuthorizationRight(completion: @escaping (Bool) -> Void) {
         guard let connection else {
@@ -125,14 +175,20 @@ final class AppleRemoteHCIConfigurationClient {
             guard latch.claim() else { return }
             completion(false)
         }
-        guard let helper = remote as? AppleRemoteHCIServiceProtocol else {
+        guard let helper = remote as? Service else {
             completion(false)
             return
         }
-        helper.sealAuthorizationRight { succeeded, _ in
+        let reply: (Bool, String) -> Void = { succeeded, _ in
             guard latch.claim() else { return }
+            AppLogger.shared.write("APPLE REMOTE HCI XPC phase=prepare_stream configured=\(succeeded)")
             completion(succeeded)
         }
+        #if LOCAL_SIRI_REMOTE
+        helper.activateLiveSession(reply: reply)
+        #else
+        helper.sealAuthorizationRight(reply: reply)
+        #endif
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 8) {
             guard latch.claim() else { return }
             completion(false)
