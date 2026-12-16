@@ -831,40 +831,24 @@ struct OnboardingVoicePairingPlan: Equatable {
     }
 }
 
-/// Onboarding 右栏使用的遥控器图片来源。
-///
-/// 物理遥控器的图片必须跟随用户选择的来源，不能把一张小米图片当成所有硬件的占位图。
-enum OnboardingRemotePhotoKind: Equatable {
-    case bundled(resourceName: String)
-    case siriRemote
-    case chromecastRemote
-    case placeholder
+extension OnboardingPhysicalRemoteCard {
+    var model: XiaomiRemoteModel {
+        switch self {
+        case let .xiaomi(model): return model.model
+        case let .apple(generation): return generation.model
+        }
+    }
 
-    static func resolve(
+    // Preview only the model selected in this run, never a previously paired device.
+    static func selected(
         source: OnboardingControlSource,
-        selectedModel: XiaomiRemoteModel?,
-        onboardingXiaomiModel: OnboardingXiaomiRemoteModel? = nil
-    ) -> Self {
+        xiaomiModel: OnboardingXiaomiRemoteModel?,
+        appleGeneration: OnboardingAppleRemoteGeneration?
+    ) -> Self? {
         switch source {
-        case .xiaomiRemote:
-            // Only a Xiaomi profile may refine the image. A previously selected
-            // Apple/Chromecast profile must never replace the Xiaomi card artwork.
-            let preferredModel = onboardingXiaomiModel?.model ?? selectedModel
-            if let preferredModel,
-               preferredModel == .rc001 || preferredModel == .rc003 {
-                guard let resource = VoiceRemoteCatalog.photoResource(for: preferredModel) else {
-                    return .placeholder
-                }
-                return .bundled(resourceName: resource)
-            }
-            return .bundled(resourceName: VoiceRemoteCatalog.photoResource(for: .rc003)
-                ?? "RC003-remote-photo")
-        case .siriRemote:
-            return .siriRemote
-        case .chromecastRemote:
-            return .chromecastRemote
-        case .appleCompanion, .webRemote, .unselected:
-            return .placeholder
+        case .xiaomiRemote: return xiaomiModel.map(Self.xiaomi)
+        case .siriRemote: return appleGeneration.map(Self.apple)
+        case .chromecastRemote, .appleCompanion, .webRemote, .unselected: return nil
         }
     }
 }

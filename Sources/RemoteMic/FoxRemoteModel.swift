@@ -354,10 +354,59 @@ enum FoxRemoteGeometry {
         return scene
     }
 
+    // The list and lineup share stills so only the selected model needs a live Metal surface.
+    @MainActor private static var thumbnails: [XiaomiRemoteModel: NSImage] = [:]
+
+    @MainActor static func thumbnail(_ kind: XiaomiRemoteModel) -> NSImage {
+        if let image = thumbnails[kind] { return image }
+        let image = snapshot(kind, roll: -0.18, size: CGSize(width: 288, height: 480))
+        thumbnails[kind] = image
+        return image
+    }
+
+    /// Anchor both rings to the printed legends, including the top half of Apple's volume rocker.
+    static func setPairingKeys(in scene: SCNScene, kind: XiaomiRemoteModel, visible: Bool, animated: Bool) {
+        guard let handset = scene.rootNode.childNode(withName: "handset", recursively: false) else { return }
+        let existing = handset.childNode(withName: "pairing", recursively: false)
+        guard visible, catalog.contains(kind) else {
+            existing?.removeFromParentNode()
+            return
+        }
+        if let existing, existing.hasActions == animated { return }
+        existing?.removeFromParentNode()
+        let group = SCNNode()
+        group.name = "pairing"
+        let keys = kind.isAppleSiriRemote ? ["chevron.left", "plus"] : ["house", "line.3.horizontal"]
+        for key in keys {
+            guard let mark = handset.childNode(withName: "mark-" + key, recursively: false) else { return }
+            let ring = SCNTorus(ringRadius: kind.isAppleSiriRemote ? 0.63 : 0.57, pipeRadius: 0.065)
+            let material = SCNMaterial()
+            material.lightingModel = .constant
+            material.diffuse.contents = NSColor(srgbRed: 1, green: 0.32, blue: 0.04, alpha: 1)
+            ring.firstMaterial = material
+            let node = SCNNode(geometry: ring)
+            node.name = key
+            node.position = mark.position
+            node.position.z += 0.025
+            node.eulerAngles.x = .pi / 2
+            group.addChildNode(node)
+        }
+        handset.addChildNode(group)
+        if animated {
+            let dim = SCNAction.fadeOpacity(to: 0.42, duration: 0.9)
+            let brighten = SCNAction.fadeIn(duration: 0.9)
+            dim.timingMode = .easeInEaseOut
+            brighten.timingMode = .easeInEaseOut
+            group.runAction(.repeatForever(.sequence([dim, brighten])))
+        }
+    }
+
     /// AppKit's offscreen image cache does not composite Metal layers.
-    static func snapshot(_ kind: XiaomiRemoteModel, roll: CGFloat, size: CGSize) -> NSImage {
+    static func snapshot(_ kind: XiaomiRemoteModel, roll: CGFloat, size: CGSize,
+                         showsPairingKeys: Bool = false) -> NSImage {
         let renderer = SCNRenderer(device: nil, options: nil)
         let scene = build(kind)
+        setPairingKeys(in: scene, kind: kind, visible: showsPairingKeys, animated: false)
         renderer.scene = scene
         renderer.pointOfView = scene.rootNode.childNode(withName:"camera",recursively:false)
         scene.rootNode.childNode(withName:"handset",recursively:false)?.eulerAngles = SCNVector3(-0.14,-0.36,roll)
@@ -404,6 +453,8 @@ private struct FoxRemoteScene: NSViewRepresentable {
     @Binding var yaw: CGFloat
     @Binding var pitch: CGFloat
     let roll: CGFloat
+    let showsPairingKeys: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeNSView(context: Context) -> FoxSceneSurface {
         let view = FoxSceneSurface(frame: .zero, options: nil)
@@ -426,6 +477,10 @@ private struct FoxRemoteScene: NSViewRepresentable {
             view.pointOfView = view.scene?.rootNode.childNode(withName: "camera", recursively: false)
         }
         let body = view.scene?.rootNode.childNode(withName: "handset", recursively: false)
+        if let scene = view.scene {
+            FoxRemoteGeometry.setPairingKeys(in: scene, kind: kind, visible: showsPairingKeys, animated: !reduceMotion)
+            view.isPlaying = showsPairingKeys && !reduceMotion
+        }
         body?.eulerAngles = SCNVector3(pitch, yaw, roll)
         let scale = FoxRemoteGeometry.dimensions(kind).y * 0.552
         let zoom = max(0, min(1, (-pitch - 1.16) / 0.28)) * max(0, 1 - abs(sin(yaw))*3)
@@ -437,6 +492,8 @@ struct FoxRemoteModel: View {
     let kind: XiaomiRemoteModel
     var roll: CGFloat = -0.28
     var showsPortControl = false
+    var showsPairingKeys = false
+    private static let onboardingScreenshot = ProcessInfo.processInfo.environment["REMOTE_MIC_ONBOARDING_SCREENSHOT_DIR"] != nil
     @State private var yaw: CGFloat = -0.36
     @State private var pitch: CGFloat = -0.14
 
@@ -444,12 +501,16 @@ struct FoxRemoteModel: View {
         ZStack {
             if kind == .unknown {
                 Image(systemName: "appletvremote.gen4").font(.system(size: 75)).foregroundStyle(.secondary)
-            } else if SettingsVisualRenderingPolicy.isScreenshotHarness {
-                Image(nsImage:FoxRemoteGeometry.snapshot(kind,roll:roll,size:CGSize(width:372,height:500)))
+            } else if SettingsVisualRenderingPolicy.isScreenshotHarness || Self.onboardingScreenshot {
+                Image(nsImage: FoxRemoteGeometry.snapshot(
+                    kind, roll: roll, size: Self.onboardingScreenshot
+                        ? CGSize(width: 640, height: 900) : CGSize(width: 372, height: 500),
+                    showsPairingKeys: showsPairingKeys
+                ))
                     .resizable().scaledToFit()
                     .shadow(color: .black.opacity(0.23), radius: 6, x: 8, y: 10)
             } else {
-                FoxRemoteScene(kind: kind, yaw: $yaw, pitch: $pitch, roll: roll)
+                FoxRemoteScene(kind: kind, yaw: $yaw, pitch: $pitch, roll: roll, showsPairingKeys: showsPairingKeys)
                     .shadow(color: .black.opacity(0.23), radius: 6, x: 8, y: 10)
             }
         }
