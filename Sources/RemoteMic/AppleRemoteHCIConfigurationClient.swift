@@ -24,6 +24,15 @@ final class AppleRemoteHCIConfigurationClient {
             ))
             return
         }
+        #if LOCAL_SIRI_REMOTE
+        guard let requirement = FoxMicHCI.requirement(for: FoxMicHCI.service) else {
+            completion(.failed("hci_service_signature"))
+            return
+        }
+        let connection = NSXPCConnection(machServiceName: FoxMicHCI.service, options: .privileged)
+        connection.setCodeSigningRequirement(requirement)
+        AppLogger.shared.write("FOXMIC SIRI SERVICE phase=connecting")
+        #else
         let connection = NSXPCConnection(
             machServiceName: AppleRemoteHCIConstants.machServiceName,
             options: .privileged
@@ -32,18 +41,20 @@ final class AppleRemoteHCIConfigurationClient {
             "APPLE REMOTE HCI XPC phase=connecting service=present " +
                 Self.clientSignatureDiagnostic()
         )
+        #endif
         connection.remoteObjectInterface = NSXPCInterface(
             with: AppleRemoteHCIServiceProtocol.self
         )
         connection.invalidationHandler = { [weak self] in
             AppLogger.shared.write("APPLE REMOTE HCI XPC phase=invalidated")
-            self?.connection = nil
-            self?.prepared = false
+            DispatchQueue.main.async { [weak self] in
+                self?.connection = nil
+                self?.prepared = false
+            }
         }
         connection.interruptionHandler = { [weak self] in
             AppLogger.shared.write("APPLE REMOTE HCI XPC phase=interrupted")
-            self?.connection = nil
-            self?.prepared = false
+            DispatchQueue.main.async { [weak self] in self?.stop() }
         }
         connection.resume()
         self.connection = connection
@@ -67,8 +78,10 @@ final class AppleRemoteHCIConfigurationClient {
         }
         helper.prepareConfiguration { [weak self] succeeded, status in
             guard latch.claim() else { return }
-            self?.prepared = succeeded
-            completion(succeeded ? .ready : .failed(status))
+            DispatchQueue.main.async { [weak self] in
+                self?.prepared = succeeded
+                completion(succeeded ? .ready : .failed(status))
+            }
         }
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 8) {
             guard latch.claim() else { return }

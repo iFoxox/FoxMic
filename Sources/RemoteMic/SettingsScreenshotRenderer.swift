@@ -580,6 +580,8 @@ enum SettingsScreenshotRenderer {
                 model: model,
                 updateInformation: updateInformation,
                 initialSection: section,
+                initialConnectionDetails: section == .connection &&
+                    ProcessInfo.processInfo.environment["FOXMIC_SCREENSHOT_SIRI_DETAILS"] == "1",
                 initialShareSection: section == .statistics && expandsShare ? section : nil,
                 initialMappingEditingButton: section == .mapping && opensMappingEditor
                     ? actionEditorButton

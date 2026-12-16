@@ -1,4 +1,5 @@
 import AppleRemoteAudioCore
+import AppleRemoteHCIProtocol
 import Foundation
 import Security
 import XPC
@@ -81,17 +82,15 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     }
 
     private static let serviceName = "com.apple.bluetooth.BTPacketLogger"
-    private static let authorizationRight = "com.apple.PacketLogger.HCI"
-    private static let trustedTemporaryOwnerIdentifier =
-        "com.hd838a.SayAll.AppleRemoteHCIService"
+    private static let authorizationRight = FoxMicHCI.right
     private static let maximumRecordLength = 13 + 4 + Int(UInt16.max)
     private static let maximumBytesPerSecond = 8 * 1_024 * 1_024
     private static let maximumPacketsPerSecond = 20_000
 
     private let stateQueue: DispatchQueue
     private let stateQueueKey = DispatchSpecificKey<Void>()
-    private let authorizationQueue = DispatchQueue(
-        label: "com.hd838a.RemoteMic.appleRemote.packetLogger.authorization",
+    private static let authorizationQueue = DispatchQueue(
+        label: "com.ifoxox.FoxMic.siri.authorization",
         qos: .userInitiated
     )
     private let callbackQueue: DispatchQueue
@@ -106,6 +105,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
     private var authorization: AuthorizationRef?
     private var createdAuthorizationRule = false
     private var authorizationAttempted = false
+    private var authorizationSubmitted = false
     private var didEmitAuthorized = false
     private var trafficWindowStartedAt: UInt64 = 0
     private var trafficBytes = 0
@@ -158,6 +158,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         generation &+= 1
         let activeGeneration = generation
         authorizationAttempted = false
+        authorizationSubmitted = false
         didEmitAuthorized = false
         resetTrafficBudget()
         state = .connecting
@@ -194,7 +195,10 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         let requestGeneration = generation
         emit(.authorizing)
 
-        authorizationQueue.async { [weak self] in
+        Self.authorizationQueue.async { [weak self] in
+            guard self?.stateQueue.sync(execute: {
+                self?.generation == requestGeneration && self?.state == .authorizing
+            }) == true else { return }
             let result = Self.performAuthorizationRequest()
             guard let self else {
                 if case .granted(let grant) = result { Self.release(grant) }
@@ -205,7 +209,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             }
         }
 
-        stateQueue.asyncAfter(deadline: .now() + 30) { [weak self] in
+        stateQueue.asyncAfter(deadline: .now() + 90) { [weak self] in
             guard let self, self.generation == requestGeneration, self.state == .authorizing else { return }
             self.fail(.authorizationTimedOut)
         }
@@ -268,6 +272,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             fail(.connectionInvalid)
             return
         }
+        authorizationSubmitted = true
         send(message, over: connection, generation: resultGeneration)
     }
 
@@ -331,7 +336,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
                 }
                 state = .waitingForAuthorization
                 emit(.requiresAuthorization)
-            } else {
+            } else if state == .connecting || authorizationSubmitted {
                 markAuthorized()
             }
             return
@@ -354,6 +359,9 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             invalidateConnection()
             releaseAuthorization()
             emit(.profileRequired)
+            return
+        }
+        if state == .waitingForAuthorization || (state == .authorizing && !authorizationSubmitted) {
             return
         }
         guard state == .authorizing
@@ -433,7 +441,7 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             var current: CFDictionary?
             guard AuthorizationRightGet(name, &current) == errAuthorizationSuccess,
                   let current, (current as NSDictionary)["identifier"] as? String == owner,
-                  authorizationRuleIsStrongEnough(current) else { return }
+                  FoxMicHCI.accepts(current as NSDictionary, client: owner) else { return }
             _ = AuthorizationRightRemove(grant.reference, name)
         }
     }
@@ -484,13 +492,14 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
                 "class" as CFString: "user" as CFString,
                 "group" as CFString: "admin" as CFString,
                 "authenticate-user" as CFString: kCFBooleanTrue as CFBoolean,
+                "allow-root" as CFString: kCFBooleanFalse as CFBoolean,
                 "shared" as CFString: kCFBooleanFalse as CFBoolean,
                 "timeout" as CFString: 0 as CFNumber,
                 "identifier" as CFString: owner as CFString,
             ] as CFDictionary
             let description = (Locale.preferredLanguages.first ?? "en").hasPrefix("zh")
-                ? "允许无线麦 SayAll 接收 Apple Remote 蓝牙音频。"
-                : "Allow SayAll to receive Bluetooth audio from your Apple Remote."
+                ? "允许狐麦接收 Siri Remote 的蓝牙音频。"
+                : "Allow FoxMic to receive audio from your Siri Remote."
             let registrationStatus = authorizationRight.withCString {
                 AuthorizationRightSet(
                     authorization,
@@ -507,11 +516,12 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
             }
             createdRule = true
         } else if lookupStatus == errAuthorizationSuccess {
-            guard let definition, authorizationRuleIsStrongEnough(definition) else {
+            guard let definition, FoxMicHCI.strict(definition as NSDictionary) else {
                 AuthorizationFree(authorization, [.destroyRights])
                 return .failed(.authorizationRuleTooWeak)
             }
-            guard authorizationRuleBelongsToCurrentApp(definition) else {
+            guard let owner = Bundle.main.bundleIdentifier,
+                  FoxMicHCI.accepts(definition as NSDictionary, client: owner) else {
                 AuthorizationFree(authorization, [.destroyRights])
                 return .failed(.authorizationRuleOwnedByAnotherClient)
             }
@@ -545,25 +555,4 @@ public final class AppleRemotePacketLoggerClient: @unchecked Sendable {
         return .granted(.init(reference: authorization, createdRule: createdRule))
     }
 
-    private static func authorizationRuleIsStrongEnough(_ definition: CFDictionary) -> Bool {
-        let values = definition as NSDictionary
-        guard values["class"] as? String == "user",
-              values["group"] as? String == "admin",
-              values["authenticate-user"] as? Bool == true,
-              values["shared"] as? Bool == false,
-              let timeout = values["timeout"] as? NSNumber,
-              timeout.int64Value == 0 else {
-            return false
-        }
-        return values["session-owner"] == nil && values["rule"] == nil
-    }
-
-    private static func authorizationRuleBelongsToCurrentApp(
-        _ definition: CFDictionary
-    ) -> Bool {
-        let identifier = (definition as NSDictionary)["identifier"] as? String
-        guard let bundleIdentifier = Bundle.main.bundleIdentifier else { return false }
-        return identifier == bundleIdentifier
-            || identifier == trustedTemporaryOwnerIdentifier
-    }
 }

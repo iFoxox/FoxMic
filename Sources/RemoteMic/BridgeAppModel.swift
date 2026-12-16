@@ -9161,16 +9161,23 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
             enabled: settings.siriRemoteEnabled,
             needsUserAction: settings.siriRemoteNeedsUserAction,
             audioStatus: siriRemoteAudioStatus,
-            installerReceiptPresent: OnboardingBuildCapabilities.isSiriRemotePackageInstalled(),
+            installerReceiptPresent: siriRemoteInstallerReceipt,
             helperInstalled: isSiriRemoteHelperInstalled
         )
+    }
+
+    private var siriRemoteInstallerReceipt: Bool {
+        #if LOCAL_SIRI_REMOTE
+        return false
+        #else
+        return OnboardingBuildCapabilities.isSiriRemotePackageInstalled()
+        #endif
     }
 
     var isSiriRemoteHelperInstalled: Bool {
         if let screenshotSiriComponentInstalled { return screenshotSiriComponentInstalled }
         #if LOCAL_SIRI_REMOTE
-        return FileManager.default.isExecutableFile(atPath: Bundle.main.bundleURL
-            .appendingPathComponent("Contents/Helpers/FoxMicAppleRemoteAudioCapture").path)
+        return FoxMicSiriSupport.audioInstalled
         #elseif SAYALL_SIRI_REMOTE_ENABLED
         return AppleRemoteComponentInstallation.isInstalled()
         #else
@@ -9184,10 +9191,15 @@ final class BridgeAppModel: NSObject, ObservableObject, XiaomiBluetoothBridgeDel
         #else
         let buildSupported = false
         #endif
+        #if LOCAL_SIRI_REMOTE
+        let snapshot = AppleRemoteComponentSnapshot(helperPresent: FoxMicSiriSupport.audioInstalled,
+            launchDaemonPresent: FoxMicSiriSupport.state == .enabled)
+        #else
         let snapshot = AppleRemoteComponentInstallation.snapshot()
+        #endif
         return SiriRemoteComponentDiagnosticState(
             buildSupported: buildSupported,
-            installerReceiptPresent: OnboardingBuildCapabilities.isSiriRemotePackageInstalled(),
+            installerReceiptPresent: siriRemoteInstallerReceipt,
             helperPresent: snapshot.helperPresent,
             launchDaemonPresent: snapshot.launchDaemonPresent
         )

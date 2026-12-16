@@ -38,7 +38,9 @@ codesign --verify --deep --strict dist/FoxMic.app
 
 Open `dist/FoxMic.app`, pair your remote and follow the permission prompts. For voice input, select the same virtual audio device in FoxMic and your dictation app. An existing MiRemoteV 2ch or BlackHole 2ch device works. This build does not install drivers.
 
-Siri Remote audio uses macOS Bluetooth diagnostics. It may require an Apple diagnostic profile and administrator approval. Diagnostics can include other Bluetooth traffic. Turn them off after testing.
+Enable Siri Remote in the connection page’s device and audio details. After a failed authorization, click Reconnect and follow the macOS prompt. Local builds use system authorization directly. Developer-signed builds also offer an optional FoxMic service that can be removed independently. Neither mode requires SayAll.
+
+If prompted for an Apple Bluetooth diagnostics profile, follow the link in FoxMic. Diagnostics may include traffic from other devices. Turn them off and remove the profile when done.
 
 ## Updates and data
 

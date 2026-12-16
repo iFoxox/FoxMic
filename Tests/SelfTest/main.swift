@@ -642,6 +642,43 @@ check(
     "onboarding voice test start still requires the selected source"
 )
 
+let siriAdminRule: [String: Any] = [
+    "class": "user", "group": "admin", "authenticate-user": true, "shared": false,
+    "timeout": 0, "identifier": FoxMicHCI.app
+]
+func acceptsSiriRule(_ overrides: [String: Any]) -> Bool {
+    FoxMicHCI.accepts(siriAdminRule.merging(overrides) { _, new in new } as NSDictionary,
+                       client: FoxMicHCI.app)
+}
+check(acceptsSiriRule([:]) && acceptsSiriRule(["session-owner": false, "allow-root": false]),
+      "FoxMic accepts omitted or explicitly disabled session owner")
+check(acceptsSiriRule(["identifier": FoxMicHCI.service]) &&
+      !acceptsSiriRule(["identifier": AppleRemoteHCIConstants.machServiceName]) &&
+      !acceptsSiriRule(["identifier": "unrelated"]), "Siri authorization isolates owners")
+for (field, value) in [
+    ("session-owner", true as Any), ("session-owner", "false"), ("session-owner", 0),
+    ("authenticate-user", false), ("group", "staff"), ("shared", true), ("timeout", 1),
+    ("timeout", 0.1), ("allow-root", true), ("rule", ["allow"]), ("mechanisms", ["test"])
+] {
+    check(!acceptsSiriRule([field: value]), "Reject unsafe Siri authorization field \(field)")
+}
+
+var siriLease = FoxMicAuthorizationLease()
+let existing = siriAdminRule as NSDictionary
+let created = siriAdminRule.merging(["identifier": FoxMicHCI.service]) { _, new in new } as NSDictionary
+check(siriLease.adopt(existing, created: false) &&
+      siriLease.restore(read: { existing }, remove: { false }), "Siri lease preserves existing rules")
+check(!siriLease.adopt(existing, created: true), "Siri service cannot adopt app rule for deletion")
+check(siriLease.adopt(created, created: true), "Siri lease adopts its own temporary rule")
+check(!siriLease.restore(read: { existing }, remove: { true }), "Siri lease refuses a changed rule")
+check(!siriLease.restore(read: { throw CocoaError(.fileReadUnknown) }, remove: { true }),
+      "Siri lease refuses cleanup when lookup fails")
+check(!siriLease.restore(read: { created }, remove: { false }), "Siri lease keeps failed cleanup retryable")
+var siriRemovals = 0
+check(siriLease.restore(read: { created }, remove: { siriRemovals += 1; return true }) &&
+      siriLease.restore(read: { created }, remove: { siriRemovals += 1; return true }) &&
+      siriRemovals == 1, "Siri seal and disconnect clean up exactly once")
+
 print("RESULT passed=\(passed) failed=\(failed)")
 if failed > 0 {
     exit(1)

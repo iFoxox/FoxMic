@@ -38,7 +38,9 @@ codesign --verify --deep --strict dist/FoxMic.app
 
 打开 `dist/FoxMic.app`，按引导配对遥控器并配置权限。语音输入需要虚拟音频设备和语音输入工具。可使用已安装的 MiRemoteV 2ch 或 BlackHole 2ch。此构建不会安装驱动。
 
-Siri Remote 收音依赖 macOS 蓝牙诊断接口，可能需要 Apple 的诊断描述文件和管理员授权。诊断可能包含其他蓝牙通信，请仅在需要时启用。详见[测试清单](Testing/LocalRemoteFeatures.md)。
+在「设备连接 → 设备与音频详情」启用 Siri Remote。旧版本授权失败后，请点「重新连接」并确认系统提示。本地版直接向 macOS 申请授权，开发者签名版还可安装或移除狐麦自己的授权服务。两种方式都不需要安装无线麦。
+
+如果系统提示缺少蓝牙诊断描述文件，请按页面上的 Apple 说明操作。诊断可能包含其他设备的通信，使用后请关闭并移除描述文件。详见[测试清单](Testing/LocalRemoteFeatures.md)。
 
 ### 连接与配置检查
 

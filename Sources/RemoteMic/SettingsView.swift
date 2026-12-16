@@ -851,6 +851,7 @@ struct SettingsView: View {
         syncEntryPointVisibility: @escaping () -> Void = {},
         appIconCatalog: AppIconCatalog? = nil,
         initialSection: SettingsSection? = nil,
+        initialConnectionDetails: Bool = false,
         initialShareSection: SettingsSection? = nil,
         initialMappingEditingButton: RemoteButton? = nil,
         initialMappingHoldEditingButton: RemoteButton? = nil,
@@ -869,6 +870,7 @@ struct SettingsView: View {
         self.model = model
         self.buttonProfileImportRequests = buttonProfileImportRequests
         self.settingsNavigation = settingsNavigation
+        _foxDetails = State(initialValue: initialConnectionDetails)
         settings = model.settings
         privateFeature = model.privateFeature
         macroFeature = model.macroFeature
@@ -1549,20 +1551,7 @@ struct SettingsView: View {
                         devicesPanel
 #if LOCAL_SIRI_REMOTE
                         GlassPanel {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Toggle("local.siri.enable", isOn: Binding(
-                                    get: { settings.siriRemoteEnabled },
-                                    set: { model.setSiriRemoteEnabled($0) }
-                                ))
-                                .disabled(model.activePhysicalVoiceControlSource == .siriRemote)
-                                if settings.siriRemoteEnabled {
-                                    Text(localSiriStatus)
-                                        .font(.callout).foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    Button("local.siri.retry") { model.prepareSiriRemoteFromUserAction() }
-                                        .disabled(model.isStreaming || model.activePhysicalVoiceControlSource == .siriRemote)
-                                }
-                            }
+                            FoxMicSiriPanel(model: model, settings: settings)
                         }
 #elseif SAYALL_SIRI_REMOTE_ENABLED
                         if showsAppleRemoteComponentInstallation {
@@ -1591,13 +1580,7 @@ struct SettingsView: View {
 
 #if LOCAL_SIRI_REMOTE
     private var localSiriStatus: String {
-        switch model.siriRemoteAudioStatus {
-        case "ready": return localization.text("local.siri.ready")
-        case "waiting_for_remote": return localization.text("local.siri.waiting")
-        case "unavailable:hci_voice_tracing_disabled": return localization.text("local.siri.profile")
-        case "unavailable:multiple_remotes": return localization.text("local.siri.multiple")
-        default: return localization.text("local.siri.status") + " " + model.siriRemoteAudioStatus
-        }
+        localization.text(FoxMicSiriSupport.message(model.siriRemoteAudioStatus))
     }
 #elseif SAYALL_SIRI_REMOTE_ENABLED
     /// Upgrade users can have the App without the optional PKG component.

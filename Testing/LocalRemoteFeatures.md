@@ -54,6 +54,15 @@ swift test --disable-keychain --filter 'LocalRemoteFeaturesTests|ButtonBindingCo
 ## Siri Remote 真机清单（待验证）
 
 1. 用蓝牙连接一只 Lightning A2540 或 USB-C A2854，在「设备连接」的「设备与音频详情」开启本地 Siri Remote。按系统提示允许输入监控、辅助功能和蓝牙。确认设备型号正确，多只同时连接应暂停音频。
-2. 本地包内置普通音频辅助进程和 Opus 库，不安装官方特权服务。音频依赖 macOS 蓝牙诊断接口，系统版本、诊断配置和管理员授权可能影响可用性。若提示缺少描述文件，参阅 [Apple 的 Bluetooth for macOS 说明](https://developer.apple.com/feedback-assistant/profiles-and-logs/?name=Bluetooth+Logging+Profile)。诊断可能涉及其他蓝牙流量，测试结束后关闭本地遥控器并移除不再需要的诊断配置。拒绝授权时应显示失败且允许重试。
+2. 本地包内置音频辅助进程和 Opus 库。上次授权失败时点「重新连接」。拒绝或超时后应允许重试，不能误报就绪。若提示缺少描述文件，参阅 [Apple 的 Bluetooth for macOS 说明](https://developer.apple.com/feedback-assistant/profiles-and-logs/?name=Bluetooth+Logging+Profile)。诊断可能涉及其他蓝牙流量，测试结束后关闭本地遥控器并移除不再需要的诊断配置。狐麦不会代装系统描述文件或重启蓝牙。
 3. 选择已安装的虚拟音频设备，例如 MiRemoteV 2ch，并让目标语音输入工具使用同一设备。本地 App 包不替用户安装驱动或更改系统默认音频设备。
 4. 按住 Siri 键说话，核对非零输入电平、首字和尾字。松键应停止；快速再次按下、断开重连后再试，确认会话不串音。未准备好时不得触发空听写。实际收音和上屏结果以这一轮实机测试为准。
+
+### FoxMic 1.0.0 授权服务与驱动
+
+- 默认关闭时检查普通设备和按键方案。临时签名包应显示本机授权，无安装按钮。分别测试首次启用、拒绝、取消、超时、重新连接及重启，确认需要用户操作时不会反复弹窗。上次失败后重启只提示重试，不推断原始失败原因。
+- 使用同一开发者团队签署 App 与服务后，移入「应用程序」，在详情页点「安装授权服务」。分别检查未批准、系统登录项批准、重新连接和拒绝授权。未获批准时不得显示已启用。确认服务标识为 `com.ifoxox.FoxMic.SiriRemote`，普通用户直接运行服务应退出。App 和服务双向检查签名。其他应用的授权规则应保持原样。
+- 服务只准备临时管理员授权规则，不接收音频。授权后、断开、取消或客户端退出时检查临时规则清理，已有规则和期间发生变化的规则必须保留。语音期间不得移除。空闲时取消移除，验证设置不变，再确认移除，核对服务不再注册、开关关闭、已保存按键方案和虚拟麦克风仍在。
+- 可选驱动随包构建需要完整 Xcode、同一团队的 Developer ID Application 与 Installer 签名。按架构设置 `RELEASE_VARIANT`、`CODE_SIGN_IDENTITY`、`EXPECTED_DEVELOPER_TEAM_ID` 和 `FOXMIC_INSTALLER_IDENTITY`，执行 `scripts/build-virtual-mic-driver.sh`，再以 `FOXMIC_BUNDLE_DRIVER=1` 执行上方公开版构建。缺少受信任的签名应停止。普通开发包不带驱动。未检测到兼容设备时，含驱动包可通过详情页打开系统安装器。先取消，确认设备列表不变，再安装并刷新，必要时重新启动 Mac。已有 MiRemoteV 2ch 时不得覆盖。
+- 分别在 Apple Silicon 和 Intel 设备、中文与英文、浅色和深色、最小窗口和默认窗口核对按钮、返回、切页和滚动。回归小米 RC003 的第一次按下、快速松开和第二次录音。真机按[语音合同](HardwareVoiceAudioContract.md)核对首个 PCM、首字、尾字、强制中断和跨设备切换。安装器或辅助进程启动不代表有真实语音。
+- 查看狐麦运行日志中的 `FOXMIC SIRI SERVICE`、`APPLE REMOTE AUDIO`、`SIRI REMOTE AUDIO` 和 `APPLE REMOTE VOICE` 事件。只记录阶段、结果、耗时与计数，不共享原始音频、设备标识或系统诊断内容。见[授权失败记录](../Bugs/2026-12-16-foxmic-siri-authorization.md)。

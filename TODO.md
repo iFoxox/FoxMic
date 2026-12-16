@@ -592,6 +592,7 @@
   - 两种形态都属于独立的展示与体验原型，不替代标准遥控器兼容路线，也不能使用预录音频或假交互冒充真实功能。详细产品目的、方案关系和验证边界保存在私有产品资料库。
 - [ ] 支持苹果遥控器
   - [ ] 提供 Siri Remote 组件级卸载
+    - 2026-12-16：FoxMic 独立分支通过 SMAppService 注册和移除自己的可选授权服务，保留按键方案与虚拟麦克风。临时签名走系统直接授权。签名安装、系统批准、异常恢复和 A2540 / A2854 收音待实机验证，见[本地版清单](Testing/LocalRemoteFeatures.md)。
     - 2026-11-17：连接页安装模块只负责安装，安装成功后完全隐藏，不显示卸载按钮。组件级卸载需要私有 HCI helper 新增受权卸载方法：恢复 PacketLogger HCI 配置、停止 LaunchDaemon，并把 helper、LaunchDaemon 和状态移入废纸篓；同时保留 App、兼容麦克风和按键映射。用户反馈 PacketLogger 可能导致 Mac 死机，开发前必须先收集现场日志、崩溃报告和系统版本，确认是否与 HCI tracing 有关。风险分析与取证清单见 `Bugs/2026-11-17-packetlogger-resource-risk.html`；当前只记录，不修复。真实签名包、管理员授权、取消/失败回滚和真机验证通过前不得标记完成。
   - 2026-11-17：连接页左侧新增 Siri Remote 组件安装模块，仅在系统 helper 或 LaunchDaemon 缺失时显示，安装成功后完全隐藏；不改动遥控器卡片、按键映射、语音设置或其他页面。公开 1513 项测试和私有定向测试通过；真实 Sparkle 升级、管理员授权取消/重试、实体语音和目标 macOS 仍待验收。
   - 2026-11-19：修复 App 内 `SMJobBless` 安装 helper 后被误判为 `installation_invalid` 的问题。私有平台 `2.12.5` 接受 launchd 的 `Program` 与 `ProgramArguments` 两种可执行路径形态，同时保留路径、权限、签名和版本拒绝边界，并把通用失败拆成可定位诊断码；公开宿主升级依赖 pin。真实管理员授权、隔离系统状态和实体语音仍待验收，见 `Bugs/2026-11-19-siri-remote-helper-installation-invalid.md`。

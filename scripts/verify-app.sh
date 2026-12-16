@@ -151,6 +151,14 @@ case "$SAYALL_SIRI_REMOTE_INCLUDED" in
   false|"")
     test ! -e "$APPLE_REMOTE_HCI_SERVICE"
     if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
+      fox_service="$APP/Contents/Helpers/FoxMicSiriService"
+      fox_plist="$APP/Contents/Library/LaunchDaemons/com.ifoxox.FoxMic.SiriRemote.plist"
+      test -x "$fox_service"
+      test "$(plutil -extract Label raw -o - "$fox_plist")" = com.ifoxox.FoxMic.SiriRemote
+      test "$(plutil -extract BundleProgram raw -o - "$fox_plist")" = Contents/Helpers/FoxMicSiriService
+      test "$(/usr/libexec/PlistBuddy -c 'Print :MachServices:com.ifoxox.FoxMic.SiriRemote' "$fox_plist")" = true
+      codesign --verify --strict -R='identifier "com.ifoxox.FoxMic.SiriRemote"' "$fox_service"
+      test "$(lipo -archs "$fox_service")" = "$RELEASE_ARCH"
       test -x "$APPLE_REMOTE_AUDIO_HELPER"
       test -f "$OPUS_DYLIB"
       codesign --verify --strict "$APPLE_REMOTE_AUDIO_HELPER"
@@ -585,7 +593,7 @@ if [[ "$REQUIRE_DEVELOPER_ID_SIGNING" == "1" ]]; then
     )
   fi
   if [[ "$LOCAL_SIRI_AUDIO" == true ]]; then
-    signed_components+=("$APPLE_REMOTE_AUDIO_HELPER" "$OPUS_DYLIB")
+    signed_components+=("$APPLE_REMOTE_AUDIO_HELPER" "$OPUS_DYLIB" "$fox_service")
   fi
   for signed_component in "${signed_components[@]}"; do
     COMPONENT_SIGNATURE_DETAILS="$(codesign -dvvv "$signed_component" 2>&1)"

@@ -767,6 +767,11 @@ let package = Package(
             ]
         ),
         .executableTarget(
+            name: "FoxMicSiriService",
+            dependencies: ["AppleRemoteHCIProtocol"],
+            path: "Sources/FoxMicSiriService"
+        ),
+        .executableTarget(
             name: "AppleRemoteHCIService",
             dependencies: ["AppleRemoteHCIProtocol"],
             path: "Sources/AppleRemoteHCIService",
